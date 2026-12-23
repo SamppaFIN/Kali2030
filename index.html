@@ -12,11 +12,16 @@
 <style>
 html,body{margin:0;background:#111114;color:#F4F2EC;font:16px/1.5 system-ui,sans-serif}
 .boot{position:fixed;inset:0;display:grid;place-items:center}
+/* Linkki toimivaan versioon näkyy vain etusivulla */
+.poc-link{position:fixed;z-index:20;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#FF9A4A;color:#2A1503;font-weight:600;text-decoration:none;padding:13px 22px;border-radius:14px;white-space:nowrap;box-shadow:0 8px 30px rgb(0 0 0/.5)}
+.poc-link:focus-visible{outline:3px solid #F4F2EC;outline-offset:3px}
+.in-demo .poc-link{display:none}
 </style>
   <script type="module" crossorigin src="./assets/index-DrCFWyX8.js"></script>
   <link rel="stylesheet" crossorigin href="./assets/index-BZNzznT9.css">
 </head>
 <body>
 <div id="root"><p class="boot">Ladataan Käli 2030…</p></div>
+<a class="poc-link" href="./poc/">Avaa toimiva työtila</a>
 </body>
 </html>

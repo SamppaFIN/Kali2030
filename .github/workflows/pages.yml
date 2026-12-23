@@ -22,8 +22,22 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: poc/package-lock.json
+      - name: Testaa ja rakenna PoC
+        working-directory: poc
+        run: |
+          npm ci
+          npm test
+          npm run build
       - name: Kokoa sivusto
-        run: mkdir _site && cp -r index.html .nojekyll assets _site/
+        run: |
+          mkdir _site
+          cp -r index.html .nojekyll assets _site/
+          cp -r poc/dist _site/poc
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -4,6 +4,14 @@ Seitsemän interaktiivista 3D-konseptia siitä, miltä käyttöliittymä voisi t
 
 **Demo:** https://samppafin.github.io/Kali2030/
 
+## Toimiva työtila (PoC)
+
+**https://samppafin.github.io/Kali2030/poc/** (lähdekoodi kansiossa [`poc/`](poc/))
+
+Konseptien ideat oikeina toimintoina: seitsemän sovellusta, jotka jakavat saman tilan, historian ja tiedostot.
+
+## Konseptidemot
+
 | Demo | Idea | Kokeile |
 |---|---|---|
 | [Tila OS](https://samppafin.github.io/Kali2030/#tila) | Kaikki yhdessä työpöydässä | Ympyräele vie syvään fokukseen, aikaliukusäädin aiempiin versioihin |
@@ -14,12 +22,14 @@ Seitsemän interaktiivista 3D-konseptia siitä, miltä käyttöliittymä voisi t
 | [Rakentuva](https://samppafin.github.io/Kali2030/#rakentuva) | Käli kokoaa itsensä tehtävästä | Kerro tehtävä ja lisää tai poista osia |
 | [Ympäristö](https://samppafin.github.io/Kali2030/#ymparisto) | Käli, joka huomaa tilanteen | Säädä etäisyyttä, valoa ja melua tai simuloi koko päivä |
 
-Kaikki sisältö on keksittyä esimerkkiä, ja agenttien edistyminen on simuloitu.
+Konseptidemojen sisältö on keksittyä esimerkkiä, ja agenttien edistyminen on simuloitu.
 
 ## Tekniikka
 
-React, TypeScript, React Three Fiber ja Vite. Tässä repossa on valmis tuotantobuild, joten julkaisu ei vaadi build-vaihetta. Fontit ovat mukana, joten sivu ei hae mitään ulkoisista palveluista.
+Konseptidemot: React, TypeScript, React Three Fiber ja Vite. Niistä repossa on valmis tuotantobuild (`index.html` ja `assets/`). PoC rakennetaan lähdekoodista julkaisun yhteydessä. Fontit ovat mukana, joten sivu ei hae mitään ulkoisista palveluista.
 
-Kokeile paikallisesti: `npx serve .`
+Konseptidemot paikallisesti: `npx serve .`
+
+PoC paikallisesti: `cd poc && npm install && npm run dev`
 
 Push `main`-haaraan julkaisee sivun automaattisesti GitHub Pagesiin.
