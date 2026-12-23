@@ -13,7 +13,8 @@ function Thumb({ f }: { f: FileItem }) {
     return () => URL.revokeObjectURL(u);
   }, [f.blob]);
   if (f.kind === 'image') return <span className="thumb">{url && <img src={url} alt="" />}</span>;
-  return <span className="thumb txt" style={{ color: COLOUR.muistio }}><Icon n="muistio" /></span>;
+  const n = f.kind === 'video' ? 'kamera' : 'muistio';
+  return <span className="thumb txt" style={{ color: COLOUR[n] }}><Icon n={n} /></span>;
 }
 const bytes = (f: FileItem) => {
   const n = f.blob?.size ?? new Blob([f.text ?? '']).size;

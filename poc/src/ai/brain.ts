@@ -51,6 +51,18 @@ type Sample = ((input: Turn[], o: { signal: AbortSignal; tools: SampleTool[]; on
 let sample: Sample | null = null;
 const host = (window as unknown as { claude?: { use(n: string): Promise<unknown> } }).claude;
 export const inClaude = !!host;
+export interface Found { text: string; sources: { url: string; title: string }[] }
+/** Web search through the viewer's own Claude account. Only inside Claude. */
+export async function searchWeb(q: string, signal: AbortSignal, onText: (t: string) => void): Promise<Found> {
+  const s = (await host!.use('sample')) as (((i: string, o: object) => Promise<Partial<Found> & { text: string }>) & { limits(): Promise<{ webSearch?: unknown }> }) | null;
+  if (!s || !(await s.limits().catch(() => null))?.webSearch) throw new Error('Verkkohaku ei ole käytettävissä tässä näkymässä.');
+  try {
+    const r = await s(`Search the web and answer briefly in Finnish, in at most five sentences of plain text without Markdown or links. Query: ${q}`, { webSearch: true, signal, onText: (u: { text: string }) => onText(u.text) });
+    return { text: r.text, sources: (r.sources ?? []).filter((x) => /^https?:\/\//.test(x.url)) };
+  } catch (e) {
+    throw new Error(ACCOUNT[(e as { code?: string }).code ?? ''] ?? 'Haku ei onnistunut.');
+  }
+}
 if (host) void host.use('sample').then(async (s) => {
   if (!s || !(await (s as Sample).limits().catch(() => null))?.tools) return;
   sample = s as Sample;

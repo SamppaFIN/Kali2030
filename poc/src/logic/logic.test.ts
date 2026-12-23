@@ -5,6 +5,7 @@ import { evaluate, format } from './calc';
 import { duration, parse, sure } from './intent';
 import { recognise, type Pt } from './gesture';
 import { sun } from './sun';
+import { embeds, frameUrl, toUrl } from './web';
 
 const cards = (s: S.Sol) => [...s.stock, ...s.waste, ...s.found.flat(), ...s.tab.flat().map((x) => x.c)].sort((a, b) => a - b);
 const ALL = Array.from({ length: 52 }, (_, i) => i);
@@ -139,6 +140,29 @@ describe('aikomus', () => {
     expect(duration('puoli tuntia')).toBe(1800);
     expect(duration('2 tuntia')).toBe(7200);
     expect(duration('ei mitään')).toBeNull();
+  });
+});
+
+describe('selain', () => {
+  it('erottaa osoitteet hauista', () => {
+    expect(toUrl('yle.fi')).toBe('https://yle.fi/');
+    expect(toUrl('http://example.com/a?b=1')).toBe('https://example.com/a?b=1');
+    expect(toUrl('https://user:pw@example.com')).toBe('https://example.com/');
+    for (const x of ['revontulet', 'mikä on yle.fi', 'fibonacci.js', 'Lue.txt', 'javascript:alert(1)', 'data:text/html,x', 'file:///etc', '3.14', 'localhost', '']) expect(toUrl(x)).toBeNull();
+  });
+  it('tietää, mitkä sivut suostuvat upotukseen', () => {
+    expect([embeds('https://www.google.com/'), embeds('https://fi.m.wikipedia.org/wiki/X'), embeds('https://jokin.fi/'), embeds('https://notyle.fi/')]).toEqual(['no', 'yes', 'unknown', 'unknown']);
+    expect(frameUrl('https://www.youtube.com/watch?v=aqz-KE-bpKQ')).toBe('https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ');
+    expect(frameUrl('https://youtu.be/aqz-KE-bpKQ?t=3')).toContain('/embed/aqz-KE-bpKQ');
+    expect(frameUrl('https://www.openstreetmap.org/#map=12/61.5/23.76')).toContain('embed.html?bbox=23.6721%2C61.4707');
+  });
+  it('avautuu aikomuksesta', () => {
+    const a = (s: string) => parse(s, { files: [] })[0].action;
+    expect(a('avaa yle.fi')).toEqual({ do: 'browse', q: 'https://yle.fi/' });
+    expect(a('etsi netistä revontulet Lapissa')).toEqual({ do: 'browse', q: 'revontulet Lapissa' });
+    expect(a('ota kuva')).toEqual({ do: 'open', app: 'kamera' });
+    expect(a('avaa selain')).toEqual({ do: 'open', app: 'selain' });
+    expect(a('piirrä kuva')).toEqual({ do: 'open', app: 'paint' });
   });
 });
 

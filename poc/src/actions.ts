@@ -1,6 +1,7 @@
 import { evaluate, format } from './logic/calc';
 import { durText, type Action } from './logic/intent';
 import { newMines } from './logic/mines';
+import { label as pageLabel, SEARCH, toUrl } from './logic/web';
 import { deal } from './logic/solitaire';
 import * as S from './store';
 
@@ -16,6 +17,7 @@ export function newText(text = '', name?: string, fileId: string | null = null) 
 export function openFile(id: string) {
   const f = st().apps.tiedostot.files.find((x) => x.id === id);
   if (!f) return S.toast('Tiedostoa ei enää ole.');
+  if (f.kind === 'video') { S.patch('kamera', { ...st().apps.kamera, show: f.id }); S.open('kamera'); return; }
   if (f.kind === 'image') {
     void imageSize(f.blob!).then(([w, h]) => {
       S.commit('paint', { img: f.blob!, w, h, name: f.name, fileId: f.id }, `avattiin ${f.name}`);
@@ -31,7 +33,7 @@ export function openFile(id: string) {
 /** Creates the file, or overwrites it when `id` is still there. Returns its id. */
 export function saveFile(id: string | null, name: string, data: { text: string } | { blob: Blob }): string {
   const { files } = st().apps.tiedostot, old = files.find((f) => f.id === id);
-  const f: S.FileItem = { id: old?.id ?? S.uid(), name, kind: 'text' in data ? 'text' : 'image', ...data, mod: Date.now() };
+  const f: S.FileItem = { id: old?.id ?? S.uid(), name, kind: 'text' in data ? 'text' : data.blob.type.startsWith('video/') ? 'video' : 'image', ...data, mod: Date.now() };
   S.commit('tiedostot', { files: old ? files.map((x) => (x.id === old.id ? f : x)) : [...files, f] }, `tallennettiin ${name}`);
   return f.id;
 }
@@ -44,6 +46,11 @@ export async function importFiles(list: Iterable<File>, thenOpen = false) {
   const add: S.FileItem[] = [];
   for (const f of list) {
     if (/^image\/(png|jpe?g|webp|gif|bmp|avif)/.test(f.type)) { add.push({ id: S.uid(), name: f.name, kind: 'image', blob: f, mod: Date.now() }); continue; }
+    if (/^video\/(mp4|webm|quicktime|ogg)/.test(f.type)) {
+      if (f.size > 2e8) S.toast(`${f.name} on yli 200 Mt. Tuo lyhyempi video.`);
+      else add.push({ id: S.uid(), name: f.name, kind: 'video', blob: f, mod: Date.now() });
+      continue;
+    }
     if (f.size > 2e6) { S.toast(`${f.name} on yli 2 Mt. Muistio avaa vain pienempiä tekstitiedostoja.`); continue; }
     const text = await f.text();
     if (text.includes('\0')) { S.toast(`${f.name} ei ole teksti- tai kuvatiedosto.`); continue; }
@@ -92,12 +99,21 @@ export function exportSums() {
   S.open('muistio');
 }
 
+/** Opens an address or a search in the front browser tab. */
+export function go(url: string) {
+  const s = st().apps.selain, tab = s.tabs.find((t) => t.id === s.active) ?? s.tabs[0];
+  if (tab.url !== url)
+    S.commit('selain', { ...s, active: tab.id, tabs: s.tabs.map((t) => (t === tab ? { ...t, url, back: [...t.back, t.url].slice(-50), fwd: [] } : t)) }, url.startsWith(SEARCH) ? `haettiin ${pageLabel(url)}` : `avattiin ${pageLabel(url)}`, { undo: false });
+}
+export const browse = (text: string) => go(toUrl(text) ?? SEARCH + text.trim());
+
 export function run(a: Action) {
   if (st().view !== null && a.do !== 'travel') S.look(null);
   switch (a.do) {
     case 'open': return S.open(a.app);
     case 'file': return openFile(a.id);
     case 'note': newText(a.text); return S.open('muistio');
+    case 'browse': browse(a.q); return S.open('selain');
     case 'export': return exportSums();
     case 'seq': {
       const from = S.mark();

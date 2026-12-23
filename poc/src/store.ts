@@ -7,11 +7,15 @@ export interface Tab { id: string; name: string; text: string; fileId: string | 
 export interface Muistio { tabs: Tab[]; active: string }
 export interface Paint { img: Blob | null; w: number; h: number; name: string; fileId: string | null }
 export interface Laskin { expr: string; list: { e: string; v: number }[] }
-export interface FileItem { id: string; name: string; kind: 'text' | 'image'; text?: string; blob?: Blob; mod: number }
+export interface FileItem { id: string; name: string; kind: 'text' | 'image' | 'video'; text?: string; blob?: Blob; mod: number }
 export interface Timer { id: string; label: string; sec: number; endAt: number | null; left: number; done: boolean }
+export interface WebTab { id: string; url: string; back: string[]; fwd: string[] } // '' is the start page, 'haku:…' a search
+export interface Page { tabs: WebTab[]; active: string; marks: { url: string; name: string }[] }
+export interface Kamera { look: string; mirror: boolean; sound: boolean; shots: string[]; show: string | null }
 export interface Apps {
   pasianssi: Sol; miinaharava: Mines; muistio: Muistio; paint: Paint; laskin: Laskin;
   tiedostot: { files: FileItem[] }; ajastin: { timers: Timer[] };
+  selain: Page; kamera: Kamera;
 }
 export interface Snap { id: number; t: number; app: AppId | 'tila'; label: string; apps: Apps }
 export interface Rect { x: number; y: number; w: number; h: number }
@@ -24,10 +28,10 @@ export interface Ui {
 }
 export interface Toast { id: number; text: string; action?: { label: string; run: () => void } }
 
-export const APPS: AppId[] = ['pasianssi', 'miinaharava', 'muistio', 'paint', 'laskin', 'tiedostot', 'ajastin'];
+export const APPS: AppId[] = ['pasianssi', 'miinaharava', 'muistio', 'paint', 'laskin', 'tiedostot', 'selain', 'kamera', 'ajastin'];
 export const COLOUR: Record<AppId | 'tila', string> = {
   pasianssi: '#1E8A66', miinaharava: '#C2483A', muistio: '#2C62D6', paint: '#B3479B',
-  laskin: '#B86E0C', tiedostot: '#4E6A8F', ajastin: '#7A55C7', tila: '#FF9A4A'
+  laskin: '#B86E0C', tiedostot: '#4E6A8F', ajastin: '#7A55C7', selain: '#0E7C86', kamera: '#7A5A36', tila: '#FF9A4A'
 };
 const CAP = 240;
 export const uid = () => Math.random().toString(36).slice(2, 10);
@@ -79,7 +83,9 @@ export function firstApps(): Apps {
     paint: { img: null, w: portrait() ? 800 : 1200, h: portrait() ? 1000 : 760, name: 'piirros.png', fileId: null },
     laskin: { expr: '', list: [] },
     tiedostot: { files },
-    ajastin: { timers: [] }
+    ajastin: { timers: [] },
+    selain: { tabs: [{ id: 'w1', url: '', back: [], fwd: [] }], active: 'w1', marks: [] },
+    kamera: { look: 'Tavallinen', mirror: true, sound: true, shots: [], show: null }
   };
 }
 

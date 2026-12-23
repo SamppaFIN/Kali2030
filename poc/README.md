@@ -10,7 +10,7 @@ Selaimessa toimiva työtila, joka toteuttaa Käli 2030 -konseptien ideat oikeina
 | Ele | Ympyrä: syvä fokus. Siksak: kumoa. Viivat: vaihda paneelia, yleiskuva, työnnä taakse. |
 | Ympäristö | Taivas ja teema lasketaan auringon oikeasta korkeudesta Tampereella. |
 
-Sovellukset: Pasianssi, Miinaharava, Muistio, Paint, Laskin, Tiedostot ja Ajastin.
+Sovellukset: Pasianssi, Miinaharava, Muistio, Paint, Laskin, Tiedostot, Selain, Kamera ja Ajastin.
 
 ## Claude
 
@@ -31,10 +31,12 @@ Pyynnön mukana lähtevät tiedostojen nimet, avoinna olevan tekstin alku, viime
 
 ## Pikanäppäimet
 
-`Ctrl+K` aikomus, `Alt+1…7` sovellukset, `Alt+Q` seuraava paneeli, `Alt+W` yleiskuva, `Esc` takaisin nykyhetkeen.
+`Ctrl+K` aikomus, `Alt+1…9` sovellukset, `Alt+Q` seuraava paneeli, `Alt+W` yleiskuva, `Esc` takaisin nykyhetkeen.
 
 ## Rajat
 
 - Työtila tallentuu vain tähän selaimeen. Laitteiden välistä synkronointia ei ole.
+- Selain näyttää vain sivut, jotka sallivat upotuksen. Muut, kuten Google, Yle ja HS, avautuvat omaan välilehteen. Haku etsii suomenkielisestä Wikipediasta.
+- Kamera on päällä vain, kun sen paneeli on edessä. Videon enimmäispituus on 2 minuuttia.
 - Historiassa on 240 viimeisintä askelta.
 - Ajastin soi vain, kun sivu on auki.

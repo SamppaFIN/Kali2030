@@ -6,7 +6,7 @@ export interface Env { W: number; H: number; mobile: boolean; overview: boolean;
 
 const PREF: Record<AppId, [number, number]> = {
   pasianssi: [760, 640], miinaharava: [400, 480], muistio: [860, 620], paint: [980, 680],
-  laskin: [380, 580], tiedostot: [640, 520], ajastin: [420, 500]
+  laskin: [380, 580], tiedostot: [640, 520], ajastin: [420, 500], selain: [1060, 720], kamera: [720, 640]
 };
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 

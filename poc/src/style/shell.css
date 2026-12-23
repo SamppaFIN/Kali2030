@@ -152,7 +152,9 @@ h2, h3, p, ul { margin: 0; padding: 0; }
   .foot { padding: 8px 6px 8px; gap: 6px; }
   .row { flex-wrap: wrap; gap: 6px; }
   .dock { order: 3; width: 100%; justify-content: space-between; }
-  .dock button { width: 14%; }
+  .dock { padding: 3px 2px; gap: 0; }
+  .dock button { width: 11.1%; }
+  .dock i { width: 35px; height: 35px; }
   .intent form { height: 48px; padding: 0 14px; }
   .tlb { display: inline-flex; background: var(--pane); height: 48px; min-width: 50px; border-radius: 14px; }
   .timeline { display: none; }

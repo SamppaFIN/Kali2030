@@ -79,7 +79,7 @@ export default function App() {
         else if (s.deep) set({ deep: false });
         setEle(false);
       }
-      if (e.altKey && !e.ctrlKey && /^Digit[1-7]$/.test(e.code)) { e.preventDefault(); S.open(S.APPS[+e.code[5] - 1]); }
+      if (e.altKey && !e.ctrlKey && /^Digit[1-9]$/.test(e.code)) { e.preventDefault(); S.open(S.APPS[+e.code[5] - 1]); }
       if (e.altKey && e.code === 'KeyQ') { e.preventDefault(); S.cycle(e.shiftKey ? -1 : 1); }
       if (e.altKey && e.code === 'KeyW') { e.preventDefault(); run({ do: 'overview' }); }
       if ((e.ctrlKey || e.metaKey) && !typing(e.target) && s.ui.order[0]) {

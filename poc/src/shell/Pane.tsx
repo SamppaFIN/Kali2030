@@ -11,6 +11,8 @@ const APP: Record<AppId, ComponentType> = {
   paint: memo(lazy(() => import('../apps/Paint'))),
   laskin: memo(lazy(() => import('../apps/Laskin'))),
   tiedostot: memo(lazy(() => import('../apps/Tiedostot'))),
+  selain: memo(lazy(() => import('../apps/Selain'))),
+  kamera: memo(lazy(() => import('../apps/Kamera'))),
   ajastin: memo(lazy(() => import('../apps/Ajastin')))
 };
 

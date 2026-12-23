@@ -1,9 +1,10 @@
 // What Claude can do in the workspace. Every tool changes only this workspace, and every change can be undone.
-import { addTimer, calculate, newText, openFile, run, saveFile } from '../actions';
+import { addTimer, browse, calculate, newText, openFile, run, saveFile } from '../actions';
 import { format } from '../logic/calc';
 import { durText, NAMES, type AppId } from '../logic/intent';
 import { LEVELS, type Level } from '../logic/mines';
 import { autoTarget, canFinish, deal, drawStock, finishStep, hint, move } from '../logic/solitaire';
+import { embeds, label, toUrl } from '../logic/web';
 import * as S from '../store';
 import { drawShapes, type Shape } from './draw';
 
@@ -35,7 +36,7 @@ const APP = { type: 'string', enum: S.APPS };
 
 export const TOOLS: Tool[] = [
   {
-    name: 'open_app', description: 'Brings one app to the front, opening it if needed.',
+    name: 'open_app', description: 'Brings one app to the front, opening it if needed. kamera only opens the camera app: starting the camera and taking pictures is always up to the user.',
     schema: { type: 'object', properties: { app: APP }, required: ['app'] },
     execute: (i) => { const app = appOf(i.app); S.open(app); return { tell: 'ok', show: `Avasi: ${NAMES[app]}`, app }; }
   },
@@ -73,7 +74,7 @@ export const TOOLS: Tool[] = [
     schema: { type: 'object', properties: { file: { type: 'string', description: 'File id or name' } }, required: ['file'] },
     execute: (i) => {
       const f = fileOf(i.file);
-      if (f.kind === 'image') throw new Error('That is an image. Only text files can be read.');
+      if (f.kind !== 'text') throw new Error('That is not a text file. Only text files can be read.');
       const text = st().apps.muistio.tabs.find((t) => t.fileId === f.id)?.text ?? f.text ?? '';
       return { tell: { name: f.name, text: text.slice(0, 20000), cut: text.length > 20000 }, show: `Luki tiedoston ${f.name}`, app: 'tiedostot' };
     }
@@ -83,7 +84,7 @@ export const TOOLS: Tool[] = [
     schema: { type: 'object', properties: { file: { type: 'string', description: 'File id or name' }, text: { type: 'string' }, find: { type: 'string' }, replace: { type: 'string' } }, required: ['file'] },
     execute: (i) => {
       const f = fileOf(i.file), m = st().apps.muistio, tab = m.tabs.find((t) => t.fileId === f.id);
-      if (f.kind === 'image') throw new Error('That is an image. Only text files can be edited.');
+      if (f.kind !== 'text') throw new Error('That is not a text file. Only text files can be edited.');
       let text = tab?.text ?? f.text ?? '';
       if (typeof i.text === 'string') text = i.text;
       else {
@@ -106,6 +107,16 @@ export const TOOLS: Tool[] = [
       addTimer(s, typeof i.label === 'string' ? i.label.slice(0, 80) : '');
       S.open('ajastin');
       return { tell: 'ok', show: `Ajastin ${durText(s)}${i.label ? `: ${String(i.label).slice(0, 80)}` : ''}`, app: 'ajastin' };
+    }
+  },
+  {
+    name: 'browse', description: 'Opens a web address, or searches Finnish Wikipedia, in the browser app for the user to look at. You do not see the page. Give a full https address, or search words.',
+    schema: { type: 'object', properties: { address_or_search: { type: 'string' } }, required: ['address_or_search'] },
+    execute: (i) => {
+      const q = str(i.address_or_search, 'address_or_search', 500), url = toUrl(q);
+      browse(q);
+      S.open('selain');
+      return { tell: url ? (embeds(url) === 'no' ? 'Shown as a link, because the site refuses to be shown inside the workspace.' : 'Opened') : 'Search results are on screen', show: url ? `Avasi: ${label(url)}` : `Haki: ${q}`, app: 'selain' };
     }
   },
   {
@@ -202,6 +213,7 @@ export function context(): string {
     paint: { width: a.paint.w, height: a.paint.h, blank: !a.paint.img },
     solitaire: { moves: s.moves, won: s.won, onFoundations: s.found.flat().length },
     minesweeper: { level: m.level, status: m.status },
+    browser: a.selain.tabs.find((t) => t.id === a.selain.active)?.url || null,
     timers: a.ajastin.timers.slice(0, 5).map((t) => ({ label: t.label, running: !!t.endAt, done: t.done }))
   });
 }

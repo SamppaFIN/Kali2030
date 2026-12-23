@@ -1,8 +1,9 @@
 // Turns a Finnish sentence into actions. Rules only: nothing leaves the device.
 import { evaluate, format, looksLikeMath } from './calc';
 import type { Level } from './mines';
+import { label, toUrl } from './web';
 
-export type AppId = 'pasianssi' | 'miinaharava' | 'muistio' | 'paint' | 'laskin' | 'tiedostot' | 'ajastin';
+export type AppId = 'pasianssi' | 'miinaharava' | 'muistio' | 'paint' | 'laskin' | 'tiedostot' | 'ajastin' | 'selain' | 'kamera';
 export type Action =
   | { do: 'open'; app: AppId }
   | { do: 'new'; app: AppId; level?: Level }
@@ -13,6 +14,7 @@ export type Action =
   | { do: 'sky'; mode: 'auto' | 'day' | 'night' }
   | { do: 'split'; a: AppId; b: AppId }
   | { do: 'file'; id: string }
+  | { do: 'browse'; q: string } // an address or a search
   | { do: 'export' } // the latest sums, as a note
   | { do: 'seq'; list: Action[] }
   | { do: 'undo' | 'deep' | 'overview' | 'closeAll' | 'timeline' };
@@ -21,12 +23,14 @@ export interface Ctx { files: { id: string; name: string; text?: string }[] }
 
 export const NAMES: Record<AppId, string> = {
   pasianssi: 'Pasianssi', miinaharava: 'Miinaharava', muistio: 'Muistio', paint: 'Paint',
-  laskin: 'Laskin', tiedostot: 'Tiedostot', ajastin: 'Ajastin'
+  laskin: 'Laskin', tiedostot: 'Tiedostot', ajastin: 'Ajastin', selain: 'Selain', kamera: 'Kamera'
 };
 const WORDS: [AppId, RegExp][] = [
   ['pasianssi', /pasians|solitai|kortti|kortte/],
   ['miinaharava', /miina|harava|mines/],
   ['muistio', /muistio|muistiin|notepad|editor|koodi|teksti/],
+  ['kamera', /kamera|webcam|valokuv|selfie|(ota|otetaan|kuvaa) (kuva|video)/],
+  ['selain', /selain|selaime|netti|browser/],
   ['paint', /paint|piir|maala|kuva|luonnos/],
   ['laskin', /laskin|laskime|laskuri/],
   ['tiedostot', /tiedosto|kansio/],
@@ -51,13 +55,13 @@ export function durText(sec: number): string {
   return [h && `${h} h`, m && `${m} min`, s && `${s} s`].filter(Boolean).join(' ');
 }
 const appsIn = (s: string) =>
-  WORDS.map(([a, r]) => ({ a, i: s.search(r) })).filter((x) => x.i >= 0).sort((x, y) => x.i - y.i).map((x) => x.a);
+  WORDS.map(([a, r]) => ({ a, i: s.search(r) })).filter((x, _, all) => x.i >= 0 && !(x.a === 'paint' && all.some((y) => y.a === 'kamera' && y.i >= 0) && !/paint|piir|maala/.test(s))).sort((x, y) => x.i - y.i).map((x) => x.a);
 
-export const EXAMPLES = ['uusi pasianssi', 'kirjoita osta maitoa', '1250 * 1,255', 'ajastin 10 min', 'mitä tein 5 min sitten', 'pasianssi ja muistio rinnakkain', 'vie laskut muistioon ja muistuta tunnin päästä'];
+export const EXAMPLES = ['uusi pasianssi', 'kirjoita osta maitoa', '1250 * 1,255', 'ajastin 10 min', 'mitä tein 5 min sitten', 'pasianssi ja muistio rinnakkain', 'etsi netistä revontulet', 'vie laskut muistioon ja muistuta tunnin päästä'];
 
 // "tee tästä laskusta muistio ja muistuta tunnin päästä": every part has to be a command of its own.
 const JOIN = /\s*[,;]\s*(?:ja\s+)?(?:sitten\s+|sen jälkeen\s+)?|\s+(?:ja|sekä)\s+(?:sitten\s+|sen jälkeen\s+)?|\s+sitten\s+(?=\S)/i;
-const DIRECT = new Set(['open', 'new', 'timer', 'calc', 'export', 'sky', 'deep', 'overview', 'closeAll', 'note']);
+const DIRECT = new Set(['open', 'new', 'timer', 'calc', 'export', 'sky', 'deep', 'overview', 'closeAll', 'note', 'browse']);
 function chain(raw: string, ctx: Ctx): Result | null {
   const parts = raw.split(JOIN).filter(Boolean);
   if (parts.length < 2 || parts.length > 5 || /rinnakkain|vierekkäin/i.test(raw)) return null;
@@ -78,7 +82,7 @@ export function parse(input: string, ctx: Ctx): Result[] {
 export function sure(input: string, r: Result | undefined): boolean {
   if (!r) return false;
   const words = input.trim().split(/\s+/).length, d = r.action.do;
-  return d === 'calc' || d === 'seq' || d === 'export' || d === 'split' || /^muistiinpano/i.test(input.trim()) || (words <= 4 && d !== 'note' && d !== 'file');
+  return d === 'calc' || d === 'browse' || d === 'seq' || d === 'export' || d === 'split' || /^muistiinpano/i.test(input.trim()) || (words <= 4 && d !== 'note' && d !== 'file');
 }
 
 const NOTE = /^(kirjoita|muistiinpano|muista|merkitse)[:\s]+(.+)/is;
@@ -97,6 +101,11 @@ function single(input: string, ctx: Ctx): Result[] {
   }
   if (/lasku(sta|ista|t|n)\b.*muisti|(tästä|näistä|siitä).*muisti|vie .*muistioon/.test(s))
     add({ title: 'Vie laskut muistioon', detail: 'Laskimen viimeisimmät', app: 'muistio', action: { do: 'export' } });
+  const web = /^(?:etsi|hae|googlaa)\s+(?:netistä|verkosta|wikipediasta)\s+(.+)/i.exec(raw)?.[1] ?? /^(?:googlaa|wikipedia)\s+(.+)/i.exec(raw)?.[1] ?? toUrl(raw.replace(/^(avaa|mene)\s+/i, ''));
+  if (web) {
+    const url = toUrl(web);
+    add({ title: url ? `Avaa ${label(url)}` : `Etsi verkosta: ${web}`, detail: 'Selaimessa', app: 'selain', action: { do: 'browse', q: url ?? web } });
+  }
   const note = NOTE.exec(raw);
   if (note) add({ title: `Kirjoita: ${note[2].slice(0, 60)}`, detail: 'Uusi välilehti muistioon', app: 'muistio', action: { do: 'note', text: note[2] } });
 

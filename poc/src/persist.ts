@@ -1,6 +1,6 @@
 // Saves the workspace to IndexedDB. Each history step is written once and holds only what it changed.
 import { createStore, delMany, getMany, setMany, get as dbGet } from 'idb-keyval';
-import { useStore, type Apps, type Snap, type Ui } from './store';
+import { firstApps, useStore, type Apps, type Snap, type Ui } from './store';
 
 const V = 1;
 interface Meta { v: number; ids: number[]; ui: Ui }
@@ -19,11 +19,11 @@ export async function load() {
     const meta = await dbGet<Meta>('meta', db);
     if (!meta || meta.v !== V || !meta.ids.length) return;
     const steps = await getMany<Step>(meta.ids.map((i) => 's' + i), db);
-    const history: Snap[] = [];
+    const history: Snap[] = [], fresh = firstApps(); // apps added since the workspace was saved start empty
     for (const s of steps) {
       if (!s) break;
       const { part, ...rest } = s;
-      history.push({ ...rest, apps: { ...(history[history.length - 1]?.apps ?? {}), ...part } as Apps });
+      history.push({ ...rest, apps: { ...(history[history.length - 1]?.apps ?? { selain: fresh.selain, kamera: fresh.kamera }), ...part } as Apps });
     }
     if (!history.length || !history[0].apps.pasianssi) return;
     saved = new Map(history.map((h) => [h.id, h.apps]));
