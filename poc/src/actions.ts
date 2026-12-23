@@ -1,4 +1,4 @@
-import { evaluate } from './logic/calc';
+import { evaluate, format } from './logic/calc';
 import { durText, type Action } from './logic/intent';
 import { newMines } from './logic/mines';
 import { deal } from './logic/solitaire';
@@ -63,6 +63,12 @@ export function pickFiles(accept: string, thenOpen: boolean) {
   i.click();
 }
 export function download(name: string, data: Blob | string) {
+  const c = (window as { claude?: { use(n: string): Promise<{ save(o: object): Promise<unknown> } | null> } }).claude;
+  if (c) {
+    // Inside Claude the page may only save through the viewer.
+    void c.use('downloads').then((d) => (d ? d.save({ filename: name, data }) : Promise.reject())).catch(() => S.toast('Lataus ei onnistunut tässä näkymässä.'));
+    return;
+  }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(typeof data === 'string' ? new Blob([data], { type: 'text/plain;charset=utf-8' }) : data);
   a.download = name;
@@ -79,12 +85,25 @@ export function calculate(expr: string): number {
   return v;
 }
 
+export function exportSums() {
+  const { list } = st().apps.laskin;
+  if (!list.length) return S.toast('Laskimessa ei ole vielä laskuja.');
+  newText(list.map((x) => `${x.e} = ${format(x.v)}`).join('\n') + '\n', 'laskut.txt');
+  S.open('muistio');
+}
+
 export function run(a: Action) {
   if (st().view !== null && a.do !== 'travel') S.look(null);
   switch (a.do) {
     case 'open': return S.open(a.app);
     case 'file': return openFile(a.id);
     case 'note': newText(a.text); return S.open('muistio');
+    case 'export': return exportSums();
+    case 'seq': {
+      const from = S.mark();
+      a.list.forEach(run);
+      return S.toast(`Tehty ${a.list.length} asiaa`, { label: 'Kumoa kaikki', run: () => S.revertTo(from, 'kumottiin ketju') });
+    }
     case 'calc': calculate(a.expr); return S.open('laskin');
     case 'timer': addTimer(a.sec, a.label); return S.open('ajastin');
     case 'travel': return S.lookBack(a.ms);

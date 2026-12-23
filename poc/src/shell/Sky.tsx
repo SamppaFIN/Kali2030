@@ -36,7 +36,7 @@ export default function Sky() {
   const night = el < -2.5;
 
   useLayoutEffect(() => {
-    document.documentElement.dataset.theme = night ? 'night' : 'day';
+    document.documentElement.dataset.sky = night ? 'night' : 'day';
     document.querySelector('meta[name=theme-color]')?.setAttribute('content', zenith);
   }, [night, zenith]);
 

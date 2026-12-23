@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as S from './solitaire';
 import * as M from './mines';
 import { evaluate, format } from './calc';
-import { duration, parse } from './intent';
+import { duration, parse, sure } from './intent';
 import { recognise, type Pt } from './gesture';
 import { sun } from './sun';
 
@@ -117,6 +117,21 @@ describe('aikomus', () => {
     expect(first('etsi leipää')).toEqual({ do: 'file', id: 'f1' });
     expect(first('mitä tein')).toEqual({ do: 'timeline' });
     expect(first('jotain ihan muuta')).toMatchObject({ do: 'note' });
+  });
+  it('ketjuttaa teot', () => {
+    expect(first('tee tästä laskusta muistio ja muistuta tunnin päästä')).toEqual({ do: 'seq', list: [{ do: 'export' }, { do: 'timer', sec: 3600, label: '' }] });
+    expect(first('uusi pasianssi, sitten ajastin 10 min')).toMatchObject({ do: 'seq', list: [{ do: 'new', app: 'pasianssi' }, { do: 'timer', sec: 600 }] });
+    expect(first('kirjoita osta maitoa ja ajastin 5 min')).toMatchObject({ do: 'seq', list: [{ do: 'note', text: 'osta maitoa' }, { do: 'timer' }] });
+  });
+  it('ei ketjuta tavallista tekstiä', () => {
+    expect(first('kirjoita osta maitoa ja leipää')).toEqual({ do: 'note', text: 'osta maitoa ja leipää' });
+    expect(first('ajastin 1 h ja 30 min')).toMatchObject({ do: 'timer', sec: 5400 });
+    expect(first('pasianssi ja muistio rinnakkain')).toMatchObject({ do: 'split' });
+  });
+  it('tietää, milloin säännöt riittävät', () => {
+    const ok = (s: string) => sure(s, parse(s, ctx)[0]);
+    expect(['uusi pasianssi', '12*3', 'ajastin 10 min', 'pasianssi ja muistio rinnakkain'].every(ok)).toBe(true);
+    expect(['kirjoita runo joulusta', 'suunnittele viikon ruokalista ja kirjoita se muistioon', 'piirrä minulle talo järven rannalle iltavalossa'].some(ok)).toBe(false);
   });
   it('poimii nimen ajastimelle', () => expect(first('ajastin 8 min kananmunat')).toEqual({ do: 'timer', sec: 480, label: 'kananmunat' }));
   it('laskee kestot', () => {

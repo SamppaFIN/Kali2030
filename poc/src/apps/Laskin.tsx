@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { calculate, newText } from '../actions';
+import { calculate, exportSums } from '../actions';
 import { evaluate, format } from '../logic/calc';
-import { commit, open, useApp } from '../store';
+import { commit, useApp } from '../store';
 import { Tool } from './common';
 
 const KEYS = ['C', '(', ')', '÷', '7', '8', '9', '×', '4', '5', '6', '−', '1', '2', '3', '+', '0', ',', '%', '='];
@@ -47,7 +47,7 @@ export default function Laskin() {
       <div className="more">{MORE.map((k) => <button key={k} type="button" aria-label={k === '⌫' ? 'Poista merkki' : k} onClick={() => press(k)}>{k.replace('(', '')}</button>)}</div>
       <div className="keys">{KEYS.map((k) => <button key={k} type="button" className={/[÷×−+]/.test(k) ? 'op' : k === '=' ? 'eq' : k === 'C' ? 'op' : ''} onClick={() => press(k)}>{k}</button>)}</div>
       <div className="tools">
-        <Tool icon="muistio" label="Vie muistioon" text disabled={!s.list.length} onClick={() => { newText(s.list.map((x) => `${x.e} = ${format(x.v)}`).join('\n') + '\n', 'laskut.txt'); open('muistio'); }} />
+        <Tool icon="muistio" label="Vie muistioon" text disabled={!s.list.length} onClick={exportSums} />
         <Tool icon="trash" label="Tyhjennä" text disabled={!s.list.length} onClick={() => commit('laskin', { expr: '', list: [] }, 'tyhjennettiin')} />
       </div>
     </div>

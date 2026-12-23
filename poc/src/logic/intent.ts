@@ -13,6 +13,8 @@ export type Action =
   | { do: 'sky'; mode: 'auto' | 'day' | 'night' }
   | { do: 'split'; a: AppId; b: AppId }
   | { do: 'file'; id: string }
+  | { do: 'export' } // the latest sums, as a note
+  | { do: 'seq'; list: Action[] }
   | { do: 'undo' | 'deep' | 'overview' | 'closeAll' | 'timeline' };
 export interface Result { title: string; detail?: string; app?: AppId; action: Action }
 export interface Ctx { files: { id: string; name: string; text?: string }[] }
@@ -51,9 +53,36 @@ export function durText(sec: number): string {
 const appsIn = (s: string) =>
   WORDS.map(([a, r]) => ({ a, i: s.search(r) })).filter((x) => x.i >= 0).sort((x, y) => x.i - y.i).map((x) => x.a);
 
-export const EXAMPLES = ['uusi pasianssi', 'kirjoita osta maitoa', '1250 * 1,255', 'ajastin 10 min', 'mitä tein 5 min sitten', 'pasianssi ja muistio rinnakkain'];
+export const EXAMPLES = ['uusi pasianssi', 'kirjoita osta maitoa', '1250 * 1,255', 'ajastin 10 min', 'mitä tein 5 min sitten', 'pasianssi ja muistio rinnakkain', 'vie laskut muistioon ja muistuta tunnin päästä'];
 
+// "tee tästä laskusta muistio ja muistuta tunnin päästä": every part has to be a command of its own.
+const JOIN = /\s*[,;]\s*(?:ja\s+)?(?:sitten\s+|sen jälkeen\s+)?|\s+(?:ja|sekä)\s+(?:sitten\s+|sen jälkeen\s+)?|\s+sitten\s+(?=\S)/i;
+const DIRECT = new Set(['open', 'new', 'timer', 'calc', 'export', 'sky', 'deep', 'overview', 'closeAll', 'note']);
+function chain(raw: string, ctx: Ctx): Result | null {
+  const parts = raw.split(JOIN).filter(Boolean);
+  if (parts.length < 2 || parts.length > 5 || /rinnakkain|vierekkäin/i.test(raw)) return null;
+  const got: Result[] = [];
+  for (const p of parts) {
+    if (/^[\d.,]+\s*\S*$/.test(p)) return null; // "1 h ja 30 min", "3, 4 ja 5"
+    const r = single(p, ctx)[0];
+    if (!r || !DIRECT.has(r.action.do) || (r.action.do === 'note' && !NOTE.test(p))) return null;
+    got.push(r);
+  }
+  return { title: got.map((r, i) => (i ? r.title.charAt(0).toLowerCase() + r.title.slice(1) : r.title)).join(', sitten '), app: got[0].app, action: { do: 'seq', list: got.map((r) => r.action) } };
+}
 export function parse(input: string, ctx: Ctx): Result[] {
+  const raw = input.trim(), all = single(raw, ctx), c = raw ? chain(raw, ctx) : null;
+  return c ? [c, ...all].slice(0, 6) : all;
+}
+/** True when the rules surely got it right, so that asking a language model would only slow things down. */
+export function sure(input: string, r: Result | undefined): boolean {
+  if (!r) return false;
+  const words = input.trim().split(/\s+/).length, d = r.action.do;
+  return d === 'calc' || d === 'seq' || d === 'export' || d === 'split' || /^muistiinpano/i.test(input.trim()) || (words <= 4 && d !== 'note' && d !== 'file');
+}
+
+const NOTE = /^(kirjoita|muistiinpano|muista|merkitse)[:\s]+(.+)/is;
+function single(input: string, ctx: Ctx): Result[] {
   const raw = input.trim();
   if (!raw) return [];
   const s = raw.toLowerCase();
@@ -66,7 +95,9 @@ export function parse(input: string, ctx: Ctx): Result[] {
   if (looksLikeMath(expr)) {
     try { add({ title: `= ${format(evaluate(expr))}`, detail: 'Avaa laskimessa', app: 'laskin', action: { do: 'calc', expr } }); } catch { /* not a sum after all */ }
   }
-  const note = /^(kirjoita|muistiinpano|muista|merkitse)[:\s]+(.+)/is.exec(raw);
+  if (/lasku(sta|ista|t|n)\b.*muisti|(tästä|näistä|siitä).*muisti|vie .*muistioon/.test(s))
+    add({ title: 'Vie laskut muistioon', detail: 'Laskimen viimeisimmät', app: 'muistio', action: { do: 'export' } });
+  const note = NOTE.exec(raw);
   if (note) add({ title: `Kirjoita: ${note[2].slice(0, 60)}`, detail: 'Uusi välilehti muistioon', app: 'muistio', action: { do: 'note', text: note[2] } });
 
   if (sec && /sitten|palaa|takaisin|kelaa|aiemmin/.test(s))
@@ -74,7 +105,7 @@ export function parse(input: string, ctx: Ctx): Result[] {
   else if (/kelaa|historia|mitä tein|aikajana/.test(s))
     add({ title: 'Näytä aikajana', detail: 'Selaa, mitä olet tehnyt', action: { do: 'timeline' } });
   else if (sec && !note) {
-    const label = raw.replace(/ajasti\w*|herätä|muistuta|kuluttua|päästä/gi, '').replace(new RegExp(DUR.source, 'gi'), '').trim();
+    const label = raw.replace(/ajasti\w*|herätä|muistuta|minua|kuluttua|päästä|puolen|tunnin|tunti\b/gi, '').replace(new RegExp(DUR.source, 'gi'), '').trim();
     add({ title: `Ajastin ${durText(sec)}`, detail: label || 'Käynnistyy heti', app: 'ajastin', action: { do: 'timer', sec, label } });
   }
 

@@ -182,6 +182,15 @@ export function restore(only?: AppId) {
   });
 }
 
+/** Puts everything back exactly as it was at one step. What happened in between stays on the timeline. */
+export function revertTo(id: number, label: string) {
+  const s = get(), snap = s.history.find((h) => h.id === id);
+  if (!snap) return toast('Se hetki on jo pudonnut aikajanalta.');
+  set({ view: null });
+  push(snap.apps, 'tila', label);
+}
+export const mark = () => { const h = get().history; return h[h.length - 1].id; };
+
 // ---- panes
 const ui = (p: Partial<Ui>) => set({ ui: { ...get().ui, ...p } });
 export function open(app: AppId) {

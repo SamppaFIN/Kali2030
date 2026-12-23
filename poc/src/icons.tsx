@@ -38,6 +38,8 @@ const P: Record<string, ReactNode> = {
   pick: <path d="M4 20l1-4 8-8 3 3-8 8zM12 6l6 6M15 9l3-3a2 2 0 0 1 3 3l-3 3" />,
   text: <path d="M5 7V5h14v2M12 5v14M9 19h6" />,
   wrap: <path d="M4 6h16M4 12h13a3 3 0 0 1 0 6h-4M15 15.500L12.500 18l2.500 2.500M4 18h4" />,
+  claude: <path d="M12 3.500c.6 4.600 3.300 7.400 8 8.500-4.700 1.100-7.400 3.900-8 8.500-.6-4.600-3.300-7.400-8-8.500 4.700-1.100 7.400-3.900 8-8.500z" fill="currentColor" />,
+  mic: <><rect x="9" y="3.500" width="6" height="11" rx="3" /><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3" /></>,
   hint: <><path d="M9 17.500c0-3-3-4-3-8a6 6 0 0 1 12 0c0 4-3 5-3 8z" /><path d="M10 21h4" /></>
 };
 export type IconName = keyof typeof P | AppId;

@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { run } from '../actions';
 import { Icon } from '../icons';
-import { EXAMPLES, NAMES, parse } from '../logic/intent';
+import { AiPanel } from '../ai/AiPanel';
+import { ask, inClaude, useAi } from '../ai/brain';
+import { useSpeech } from '../ai/speech';
+import { EXAMPLES, NAMES, parse, sure, type Result } from '../logic/intent';
 import * as S from '../store';
 
 export function Dock() {
@@ -24,7 +27,15 @@ export function Intent() {
   const [sel, setSel] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const files = S.useStore((s) => s.apps.tiedostot.files);
-  const results = useMemo(() => parse(text, { files }), [text, files]);
+  const via = useAi((s) => s.via), busy = useAi((s) => s.busy), panel = useAi((s) => s.open);
+  const rules = useMemo(() => parse(text, { files }), [text, files]);
+  // Claude goes first when it is there and the rules are only guessing.
+  const results = useMemo((): (Result & { claude?: boolean })[] => {
+    if (!text.trim() || (via === 'none' && inClaude)) return rules;
+    const c = { title: via === 'none' ? 'Kytke Claude, niin voit pyytää vapaasti' : 'Pyydä Claudea', detail: via === 'none' ? undefined : 'Tekee tämän sovelluksilla', action: { do: 'deep' } as const, claude: true };
+    return via === 'none' || sure(text, rules[0]) ? [...rules.slice(0, 5), c] : [c, ...rules.slice(0, 5)];
+  }, [rules, via, text]);
+  const mic = useSpeech((t, done) => { setText(t); setSel(0); setOn(true); if (done) input.current?.focus(); }, S.toast);
   const pick = Math.min(sel, results.length - 1);
 
   useEffect(() => {
@@ -34,30 +45,35 @@ export function Intent() {
   }, []);
   const go = (i: number) => {
     const r = results[i];
-    if (!r) return;
+    if (!r || (r.claude && busy)) return;
     setText(''); setSel(0); setOn(false);
     input.current?.blur();
+    if (r.claude) { if (via === 'none') useAi.setState({ setup: true }); else void ask(text.trim()); return; }
+    useAi.setState({ open: busy });
     run(r.action);
   };
 
   return (
     <div className="intent">
-      {on && (
+      {panel && !(on && text.trim()) && <AiPanel />}
+      {on && (text.trim() || !panel) && (
         <div className="results" id="tulokset" role="listbox" aria-label="Ehdotukset" onPointerDown={(e) => e.preventDefault()}>
           {!text.trim() && <p>Kirjoita, mitä haluat. Esimerkiksi:</p>}
           {!text.trim() && EXAMPLES.map((x) => <button key={x} type="button" role="option" aria-selected={false} onClick={() => { setText(x); setSel(0); }}><b>{x}</b></button>)}
           {results.map((r, i) => (
             <button key={r.title} id={'tulos-' + i} type="button" role="option" aria-selected={i === pick} onClick={() => go(i)}>
+              {r.claude && <i className="chip" style={{ background: 'var(--acc)', color: 'var(--acc-ink)' }}><Icon n="claude" s={16} /></i>}
               {r.app && <i className="chip" style={{ background: S.COLOUR[r.app] }}><Icon n={r.app} s={16} /></i>}
               <b>{r.title}</b>{r.detail && <span>{r.detail}</span>}
             </button>
           ))}
+          {!text.trim() && !inClaude && <button type="button" onClick={() => { setOn(false); input.current?.blur(); useAi.setState({ setup: true }); }}><i className="chip" style={{ background: 'var(--acc)', color: 'var(--acc-ink)' }}><Icon n="claude" s={16} /></i><b>{via === 'key' ? 'Clauden asetukset' : 'Kytke Claude'}</b></button>}
         </div>
       )}
       <form onSubmit={(e) => { e.preventDefault(); go(pick); }}>
         <Icon n="search" s={19} />
         <input
-          ref={input} value={text} placeholder="Mitä haluat tehdä?" aria-label="Aikomus" autoComplete="off" autoCapitalize="off" enterKeyHint="go"
+          ref={input} value={text} placeholder={mic.on ? 'Kuuntelen…' : busy ? 'Claude työskentelee' : 'Mitä haluat tehdä?'} aria-label="Aikomus" autoComplete="off" autoCapitalize="off" enterKeyHint="go"
           role="combobox" aria-expanded={on} aria-controls="tulokset" aria-activedescendant={results.length ? 'tulos-' + pick : undefined}
           onFocus={() => setOn(true)} onBlur={() => setOn(false)}
           onChange={(e) => { setText(e.target.value); setSel(0); setOn(true); }}
@@ -67,6 +83,7 @@ export function Intent() {
             if (e.key === 'Escape') { setText(''); input.current?.blur(); }
           }}
         />
+        {mic.ready && <button type="button" className="ib" aria-label={mic.on ? 'Lopeta sanelu' : 'Sanele'} title={mic.on ? 'Lopeta sanelu' : 'Sanele'} aria-pressed={mic.on} onClick={mic.toggle}><Icon n="mic" s={20} /></button>}
       </form>
     </div>
   );

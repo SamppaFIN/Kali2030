@@ -1,0 +1,207 @@
+// What Claude can do in the workspace. Every tool changes only this workspace, and every change can be undone.
+import { addTimer, calculate, newText, openFile, run, saveFile } from '../actions';
+import { format } from '../logic/calc';
+import { durText, NAMES, type AppId } from '../logic/intent';
+import { LEVELS, type Level } from '../logic/mines';
+import { autoTarget, canFinish, deal, drawStock, finishStep, hint, move } from '../logic/solitaire';
+import * as S from '../store';
+import { drawShapes, type Shape } from './draw';
+
+type In = Record<string, unknown>;
+export interface Tool {
+  name: string;
+  description: string;
+  schema: { type: 'object'; properties: Record<string, unknown>; required?: string[] };
+  /** Does the thing. Returns what Claude is told, and the line the user sees. Throws with advice when the input is unusable. */
+  execute(input: In): Promise<Done> | Done;
+}
+export interface Done { tell: unknown; show: string; app?: AppId }
+
+const st = S.useStore.getState;
+const str = (v: unknown, name: string, max = 200000) => {
+  if (typeof v !== 'string' || !v.trim()) throw new Error(`${name} must be a non-empty string`);
+  return v.slice(0, max);
+};
+const appOf = (v: unknown): AppId => {
+  if (!S.APPS.includes(v as AppId)) throw new Error(`app must be one of ${S.APPS.join(', ')}`);
+  return v as AppId;
+};
+const fileOf = (v: unknown) => {
+  const f = st().apps.tiedostot.files.find((x) => x.id === v || x.name === v);
+  if (!f) throw new Error(`No file ${String(v)}. Files: ${st().apps.tiedostot.files.map((x) => `${x.id} (${x.name})`).join(', ') || 'none'}`);
+  return f;
+};
+const APP = { type: 'string', enum: S.APPS };
+
+export const TOOLS: Tool[] = [
+  {
+    name: 'open_app', description: 'Brings one app to the front, opening it if needed.',
+    schema: { type: 'object', properties: { app: APP }, required: ['app'] },
+    execute: (i) => { const app = appOf(i.app); S.open(app); return { tell: 'ok', show: `Avasi: ${NAMES[app]}`, app }; }
+  },
+  {
+    name: 'arrange', description: 'Arranges the panes: split shows two apps side by side, focus hides everything but the front pane, overview shows all open panes, close_all closes them (content is kept).',
+    schema: { type: 'object', properties: { layout: { type: 'string', enum: ['split', 'focus', 'overview', 'close_all'] }, left: APP, right: APP }, required: ['layout'] },
+    execute: (i) => {
+      if (i.layout === 'split') { const a = appOf(i.left), b = appOf(i.right); if (a === b) throw new Error('left and right must differ'); S.split(a, b); return { tell: 'ok', show: `${NAMES[a]} ja ${NAMES[b]} rinnakkain` }; }
+      if (i.layout === 'close_all') { S.closeAll(); return { tell: 'ok', show: 'Sulki paneelit' }; }
+      if (i.layout !== 'focus' && i.layout !== 'overview') throw new Error('Unknown layout');
+      S.useStore.setState({ deep: i.layout === 'focus', overview: i.layout === 'overview' });
+      return { tell: 'ok', show: i.layout === 'focus' ? 'Syvä fokus' : 'Yleiskuva' };
+    }
+  },
+  {
+    name: 'calculate', description: 'Calculates an expression exactly and adds it to the calculator tape. Use it for every sum instead of working it out yourself. Supports + - * / ^ % ( ) sqrt sin cos tan (degrees) ln log and !. "200+10%" is 220.',
+    schema: { type: 'object', properties: { expression: { type: 'string' } }, required: ['expression'] },
+    execute: (i) => { const e = str(i.expression, 'expression', 300), v = calculate(e); return { tell: v, show: `${e} = ${format(v)}`, app: 'laskin' }; }
+  },
+  {
+    name: 'write_note', description: 'Creates a text or code file, saves it to the files and opens it in the editor. Returns its id. Choose the extension by content: .txt, .md, .html, .js, .py, .css, .json. An .html file can be run by the user, and must be self-contained.',
+    schema: { type: 'object', properties: { name: { type: 'string', description: 'File name with extension' }, text: { type: 'string' } }, required: ['name', 'text'] },
+    execute: (i) => {
+      const text = str(i.text, 'text'), want = str(i.name, 'name', 80).replace(/[\\/]/g, '-'), taken = new Set(st().apps.tiedostot.files.map((f) => f.name));
+      let name = want;
+      for (let n = 2; taken.has(name); n++) name = want.replace(/(\.[^.]+)?$/, ` ${n}$1`);
+      const id = saveFile(null, name, { text });
+      newText(text, name, id);
+      S.open('muistio');
+      return { tell: { id, name }, show: `Kirjoitti tiedoston ${name}`, app: 'muistio' };
+    }
+  },
+  {
+    name: 'read_file', description: 'Returns the text of a file, including unsaved edits. Long files are cut at 20000 characters.',
+    schema: { type: 'object', properties: { file: { type: 'string', description: 'File id or name' } }, required: ['file'] },
+    execute: (i) => {
+      const f = fileOf(i.file);
+      if (f.kind === 'image') throw new Error('That is an image. Only text files can be read.');
+      const text = st().apps.muistio.tabs.find((t) => t.fileId === f.id)?.text ?? f.text ?? '';
+      return { tell: { name: f.name, text: text.slice(0, 20000), cut: text.length > 20000 }, show: `Luki tiedoston ${f.name}`, app: 'tiedostot' };
+    }
+  },
+  {
+    name: 'edit_file', description: 'Changes a text file. Give either text (the whole new content) or find and replace (find must occur exactly once). Read the file first.',
+    schema: { type: 'object', properties: { file: { type: 'string', description: 'File id or name' }, text: { type: 'string' }, find: { type: 'string' }, replace: { type: 'string' } }, required: ['file'] },
+    execute: (i) => {
+      const f = fileOf(i.file), m = st().apps.muistio, tab = m.tabs.find((t) => t.fileId === f.id);
+      if (f.kind === 'image') throw new Error('That is an image. Only text files can be edited.');
+      let text = tab?.text ?? f.text ?? '';
+      if (typeof i.text === 'string') text = i.text;
+      else {
+        const find = str(i.find, 'find'), n = text.split(find).length - 1;
+        if (n !== 1) throw new Error(`find occurs ${n} times, it must occur exactly once`);
+        text = text.replace(find, () => String(i.replace ?? ''));
+      }
+      if (tab) S.commit('muistio', { ...m, tabs: m.tabs.map((t) => (t === tab ? { ...t, text } : t)) }, `muokattiin ${f.name}`, { undo: false });
+      saveFile(f.id, f.name, { text });
+      openFile(f.id);
+      return { tell: 'ok', show: `Muokkasi tiedostoa ${f.name}`, app: 'muistio' };
+    }
+  },
+  {
+    name: 'set_timer', description: 'Starts a countdown that rings while the workspace is open.',
+    schema: { type: 'object', properties: { seconds: { type: 'integer', minimum: 1, maximum: 86400 }, label: { type: 'string', description: 'What it is for, in the user\'s language' } }, required: ['seconds'] },
+    execute: (i) => {
+      const s = Math.round(Number(i.seconds));
+      if (!(s >= 1 && s <= 86400)) throw new Error('seconds must be 1 to 86400');
+      addTimer(s, typeof i.label === 'string' ? i.label.slice(0, 80) : '');
+      S.open('ajastin');
+      return { tell: 'ok', show: `Ajastin ${durText(s)}${i.label ? `: ${String(i.label).slice(0, 80)}` : ''}`, app: 'ajastin' };
+    }
+  },
+  {
+    name: 'draw', description: 'Draws shapes on the Paint canvas, in order, later ones on top. Use canvas pixels as given in the workspace state. A path takes SVG path data. Compose pictures from many shapes with well-chosen colours, background first.',
+    schema: {
+      type: 'object',
+      properties: {
+        clear: { type: 'boolean', description: 'Start from a blank sheet' },
+        shapes: {
+          type: 'array', maxItems: 200,
+          items: {
+            type: 'object',
+            properties: {
+              type: { type: 'string', enum: ['rect', 'ellipse', 'line', 'path', 'text'] },
+              x: { type: 'number', description: 'rect and text: left. ellipse: centre. line: start' }, y: { type: 'number' },
+              w: { type: 'number', description: 'rect width, ellipse full width' }, h: { type: 'number' },
+              x2: { type: 'number' }, y2: { type: 'number' }, d: { type: 'string' }, text: { type: 'string' },
+              size: { type: 'number', description: 'text height or line width' },
+              fill: { type: 'string', description: '#rrggbb' }, stroke: { type: 'string', description: '#rrggbb' }, opacity: { type: 'number' }
+            },
+            required: ['type']
+          }
+        }
+      },
+      required: ['shapes']
+    },
+    execute: async (i) => {
+      if (!Array.isArray(i.shapes) || !i.shapes.length) throw new Error('shapes must be a non-empty array');
+      S.open('paint');
+      const n = await drawShapes(i.shapes.slice(0, 200) as Shape[], !!i.clear);
+      return { tell: { drawn: n }, show: `Piirsi ${n} muotoa`, app: 'paint' };
+    }
+  },
+  {
+    name: 'new_game', description: 'Starts a new game of solitaire or minesweeper.',
+    schema: { type: 'object', properties: { game: { type: 'string', enum: ['pasianssi', 'miinaharava'] }, level: { type: 'string', enum: Object.keys(LEVELS) }, draw: { type: 'integer', enum: [1, 3], description: 'Solitaire: cards turned at a time' } }, required: ['game'] },
+    execute: (i) => {
+      if (i.game === 'pasianssi') { S.commit('pasianssi', deal(Math.floor(Math.random() * 1e6), i.draw === 3 ? 3 : 1), 'uusi jako'); S.open('pasianssi'); return { tell: 'ok', show: 'Jakoi uuden pasianssin', app: 'pasianssi' }; }
+      if (i.game !== 'miinaharava') throw new Error('game must be pasianssi or miinaharava');
+      run({ do: 'new', app: 'miinaharava', level: i.level as Level | undefined });
+      return { tell: 'ok', show: 'Aloitti uuden miinaharavan', app: 'miinaharava' };
+    }
+  },
+  {
+    name: 'play_solitaire', description: 'Plays up to 60 sensible moves in the current solitaire for the user. Returns how it went.',
+    schema: { type: 'object', properties: { moves: { type: 'integer', minimum: 1, maximum: 60 } }, required: ['moves'] },
+    execute: async (i) => {
+      const max = Math.min(60, Math.max(1, Math.round(Number(i.moves) || 1)));
+      S.open('pasianssi');
+      let n = 0, idle = 0;
+      for (; n < max; n++) {
+        const s = st().apps.pasianssi, h = hint(s);
+        if (s.won || h === null || idle > s.stock.length + s.waste.length + 1) break;
+        const next = canFinish(s) ? finishStep(s) : h === 'stock' ? drawStock(s) : move(s, h, autoTarget(s, h)!);
+        if (!next) break;
+        idle = h === 'stock' ? idle + 1 : 0;
+        S.commit('pasianssi', { ...next, lastAt: Date.now() }, 'Clauden siirto');
+        await new Promise((r) => setTimeout(r, 120));
+      }
+      const s = st().apps.pasianssi;
+      return { tell: { moves: n, won: s.won, onFoundations: s.found.flat().length, stuck: !s.won && n < max }, show: `Pelasi ${n} siirtoa${s.won ? ' ja voitti' : ''}`, app: 'pasianssi' };
+    }
+  },
+  {
+    name: 'history', description: 'Lists the latest steps on the timeline, newest last, with step ids, times and what was done.',
+    schema: { type: 'object', properties: {} },
+    execute: () => ({ tell: st().history.slice(-40).map((h) => ({ step: h.id, time: S.clock(h.t, true), app: h.app, what: h.label })), show: 'Katsoi aikajanaa' })
+  },
+  {
+    name: 'restore', description: 'Takes one app, or the whole workspace when app is left out, back to how it was at a timeline step. Get the step from history.',
+    schema: { type: 'object', properties: { step: { type: 'integer' }, app: APP }, required: ['step'] },
+    execute: (i) => {
+      const at = st().history.findIndex((h) => h.id === Number(i.step));
+      if (at < 0) throw new Error('No such step. Call history first.');
+      if (at === st().history.length - 1) throw new Error('That is the present moment.');
+      const app = i.app === undefined ? undefined : appOf(i.app), t = S.clock(st().history[at].t, true);
+      S.look(at);
+      S.restore(app);
+      S.useStore.setState({ toast: null });
+      return { tell: 'ok', show: `${app ? NAMES[app] : 'Työtila'} takaisin hetkeen ${t}` };
+    }
+  }
+];
+
+/** What Claude is told about the workspace with each request. */
+export function context(): string {
+  const { apps: a, ui } = st(), tab = a.muistio.tabs.find((t) => t.id === a.muistio.active), s = a.pasianssi, m = a.miinaharava;
+  return JSON.stringify({
+    time: new Date().toLocaleString('fi-FI', { weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
+    openPanesFrontFirst: ui.order,
+    files: a.tiedostot.files.slice(-60).map((f) => ({ id: f.id, name: f.name, kind: f.kind })),
+    editor: tab ? { name: tab.name, fileId: tab.fileId, start: tab.text.slice(0, 1200), length: tab.text.length } : null,
+    calculator: a.laskin.list.slice(-6).map((x) => `${x.e} = ${x.v}`),
+    paint: { width: a.paint.w, height: a.paint.h, blank: !a.paint.img },
+    solitaire: { moves: s.moves, won: s.won, onFoundations: s.found.flat().length },
+    minesweeper: { level: m.level, status: m.status },
+    timers: a.ajastin.timers.slice(0, 5).map((t) => ({ label: t.label, running: !!t.endAt, done: t.done }))
+  });
+}

@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as PE } from 'r
 import { importFiles, run } from '../actions';
 import { Icon } from '../icons';
 import { recognise, type Gesture, type Pt } from '../logic/gesture';
+import { AiSetup } from '../ai/AiPanel';
+import { useAi } from '../ai/brain';
 import * as S from '../store';
 import { Dock, Intent, Timeline } from './Controls';
 import { fronts, layout, prefer, type Env } from './layout';
@@ -39,7 +41,7 @@ function beep() {
 export default function App() {
   const ui = S.useStore((s) => s.ui), view = S.useStore((s) => s.view);
   const overview = S.useStore((s) => s.overview), deep = S.useStore((s) => s.deep), timeline = S.useStore((s) => s.timeline);
-  const toast = S.useStore((s) => s.toast);
+  const toast = S.useStore((s) => s.toast), setup = useAi((s) => s.setup);
   const mw = S.useApp('miinaharava').w, mh = S.useApp('miinaharava').h;
   const stage = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ W: innerWidth, H: innerHeight - 160 });
@@ -169,6 +171,7 @@ export default function App() {
         </div>
       )}
       {ink.length > 1 && <svg className="ink" aria-hidden="true"><polyline points={ink.map((p) => p.join(',')).join(' ')} /></svg>}
+      {setup && <AiSetup />}
       {dropping && <div className="drop">Pudota tiedosto työtilaan</div>}
       <div className="toasts" role="status">
         {toast && (
