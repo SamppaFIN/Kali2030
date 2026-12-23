@@ -7,10 +7,13 @@ import { useSpeech } from '../ai/speech';
 import { EXAMPLES, NAMES, parse, sure, type Result } from '../logic/intent';
 import * as S from '../store';
 
+const NONE: S.FileItem[] = [];
 export function Dock() {
-  const order = S.useStore((s) => s.ui.order);
+  const order = S.useStore((s) => s.ui.order), nav = useRef<HTMLElement>(null);
+  // On a phone the row scrolls: keep the front app's icon in sight.
+  useEffect(() => { const n = nav.current, b = n?.querySelector<HTMLElement>('[aria-current=true]'); if (n && b) n.scrollTo({ left: b.offsetLeft - n.clientWidth / 2 + b.offsetWidth / 2, behavior: 'smooth' }); }, [order[0]]);
   return (
-    <nav className="dock" aria-label="Sovellukset">
+    <nav className="dock" aria-label="Sovellukset" ref={nav}>
       {S.APPS.map((a) => (
         <button key={a} type="button" title={NAMES[a]} aria-label={NAMES[a]} className={order.includes(a) ? 'on' : ''} aria-current={order[0] === a}
           onClick={() => { if (S.useStore.getState().view !== null) S.look(null); S.open(a); }}>
@@ -26,14 +29,16 @@ export function Intent() {
   const [on, setOn] = useState(false);
   const [sel, setSel] = useState(0);
   const input = useRef<HTMLInputElement>(null);
-  const files = S.useStore((s) => s.apps.tiedostot.files);
+  const guest = S.useStore((s) => !!s.ui.guest), all = S.useStore((s) => s.apps.tiedostot.files), files = guest ? NONE : all;
   const via = useAi((s) => s.via), busy = useAi((s) => s.busy), panel = useAi((s) => s.open);
   const rules = useMemo(() => parse(text, { files }), [text, files]);
   // Claude goes first when it is there and the rules are only guessing.
-  const results = useMemo((): (Result & { claude?: boolean })[] => {
+  const results = useMemo((): (Result & { claude?: boolean; swarm?: boolean })[] => {
     if (!text.trim() || (via === 'none' && inClaude)) return rules;
     const c = { title: via === 'none' ? 'Kytke Claude, niin voit pyytää vapaasti' : 'Pyydä Claudea', detail: via === 'none' ? undefined : 'Tekee tämän sovelluksilla', action: { do: 'deep' } as const, claude: true };
-    return via === 'none' || sure(text, rules[0]) ? [...rules.slice(0, 5), c] : [c, ...rules.slice(0, 5)];
+    if (via === 'none' || sure(text, rules[0])) return [...rules.slice(0, 5), c];
+    const team = { title: 'Anna parvelle', detail: 'Usea agentti yhtä aikaa', app: 'kiertorata' as const, action: { do: 'swarm', goal: text.trim() } as const };
+    return text.trim().split(/\s+/).length >= 4 ? [c, team, ...rules.slice(0, 4)] : [c, ...rules.slice(0, 5)];
   }, [rules, via, text]);
   const mic = useSpeech((t, done) => { setText(t); setSel(0); setOn(true); if (done) input.current?.focus(); }, S.toast);
   const pick = Math.min(sel, results.length - 1);
@@ -55,7 +60,7 @@ export function Intent() {
 
   return (
     <div className="intent">
-      {panel && !(on && text.trim()) && <AiPanel />}
+      {panel && !guest && !(on && text.trim()) && <AiPanel />}
       {on && (text.trim() || !panel) && (
         <div className="results" id="tulokset" role="listbox" aria-label="Ehdotukset" onPointerDown={(e) => e.preventDefault()}>
           {!text.trim() && <p>Kirjoita, mitä haluat. Esimerkiksi:</p>}

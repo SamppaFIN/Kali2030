@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { download, openFile, pickFiles } from '../actions';
+import { download, openFile, pickFiles, renameFile } from '../actions';
 import { Icon } from '../icons';
 import { COLOUR, commit, toast, undo, useApp, type FileItem } from '../store';
 import { Tool } from './common';
@@ -30,7 +30,7 @@ export default function Tiedostot() {
   const rename = (f: FileItem, name: string) => {
     setNaming('');
     const n = name.trim();
-    if (n && n !== f.name) commit('tiedostot', { files: files.map((x) => (x === f ? { ...f, name: n } : x)) }, `nimettiin ${n}`);
+    if (n && n !== f.name) renameFile(f.id, n);
   };
   const remove = (f: FileItem) => {
     commit('tiedostot', { files: files.filter((x) => x !== f) }, `poistettiin ${f.name}`);

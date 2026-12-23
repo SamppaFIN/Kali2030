@@ -6,6 +6,9 @@ import { duration, parse, sure } from './intent';
 import { recognise, type Pt } from './gesture';
 import { sun } from './sun';
 import { embeds, frameUrl, toUrl } from './web';
+import { clean, progress, template, totals } from './kit';
+import { moments, recall, span, type Entry } from './recall';
+import { advise } from './minesolve';
 
 const cards = (s: S.Sol) => [...s.stock, ...s.waste, ...s.found.flat(), ...s.tab.flat().map((x) => x.c)].sort((a, b) => a - b);
 const ALL = Array.from({ length: 52 }, (_, i) => i);
@@ -116,7 +119,13 @@ describe('aikomus', () => {
     expect(first('pasianssi ja muistio rinnakkain')).toEqual({ do: 'split', a: 'pasianssi', b: 'muistio' });
     expect(first('piirrä')).toEqual({ do: 'open', app: 'paint' });
     expect(first('etsi leipää')).toEqual({ do: 'file', id: 'f1' });
-    expect(first('mitä tein')).toEqual({ do: 'timeline' });
+    expect(first('mitä tein')).toEqual({ do: 'recall', q: 'mitä tein' });
+    expect(first('aikajana')).toEqual({ do: 'timeline' });
+    expect(first('syvä fokus 45 min')).toEqual({ do: 'focus', min: 45 });
+    expect(first('parvi: järjestä juhlat')).toEqual({ do: 'swarm', goal: 'järjestä juhlat' });
+    expect(first('rakenna käli: retki Nuuksioon')).toEqual({ do: 'build', task: 'retki Nuuksioon' });
+    expect(first('meille tulee vieraita')).toEqual({ do: 'guest', on: true });
+    expect(first('avaa kiertorata')).toEqual({ do: 'open', app: 'kiertorata' });
     expect(first('jotain ihan muuta')).toMatchObject({ do: 'note' });
   });
   it('ketjuttaa teot', () => {
@@ -166,6 +175,71 @@ describe('selain', () => {
   });
 });
 
+describe('rakentuva', () => {
+  it('siivoaa mallin tuottamat osat käyttökelpoisiksi', () => {
+    const p = clean([
+      { type: 'goal', title: 'Retki' }, { type: 'checklist', title: 'Mukaan', items: ['Vesi', { t: 'Eväät', done: true }, { text: 'Kartta' }, '', null] },
+      { type: 'table', title: 'Kulut', columns: ['Mitä', '€'], rows: [['Juna', '12,50 €'], ['Ruoka', 20], ['Muu']] }, { type: 'table', columns: [] },
+      { type: 'link', url: 'javascript:alert(1)' }, { type: 'link', url: 'https://yle.fi/' }, { type: 'choice', options: ['yksi'] }, { type: 'ufo' }, null, 'x', { type: 'timer', seconds: -5 }, { type: 'weather' }
+    ]);
+    expect(p.map((x) => x.type)).toEqual(['goal', 'checklist', 'table', 'link', 'timer']);
+    expect(p[1].items).toEqual([{ t: 'Vesi', done: false }, { t: 'Eväät', done: true }, { t: 'Kartta', done: false }]);
+    expect(p[2].rows![2]).toEqual(['Muu', '']);
+    expect(totals(p[2])).toEqual([null, 32.5]);
+    expect(progress(p)).toBeCloseTo(1 / 3);
+    expect(new Set(p.map((x) => x.id)).size).toBe(p.length);
+    expect(clean('roskaa')).toEqual([]);
+  });
+  it('löytää mallin ja paikan tehtävästä', () => {
+    const t = template('retki Nuuksioon lauantaina');
+    expect(t.title).toBe('Retki Nuuksioon lauantaina');
+    expect(t.parts.find((x) => x.type === 'weather')!.place).toBe('Nuuksio');
+    expect(template('salitreeni').parts.some((x) => x.type === 'counter')).toBe(true);
+    expect(template('jotain aivan muuta').parts.length).toBeGreaterThan(2);
+  });
+});
+
+describe('muisti', () => {
+  const now = new Date(2026, 11, 23, 22, 0).getTime(), H = 3600000; // a Wednesday
+  const log: Entry[] = [
+    { t: now - 30 * H, app: 'muistio', label: 'muokattiin budjetti.txt', id: 1 }, { t: now - 30 * H + 60000, app: 'muistio', label: 'muokattiin budjetti.txt', id: 2 },
+    { t: now - 5 * H, app: 'paint', label: 'siveltimen veto', id: 3 }, { t: now - 5 * H + 1000, app: 'paint', label: 'täyttö', id: 4 }, { t: now - H, app: 'pasianssi', label: 'uusi jako', id: 5 }
+  ];
+  it('ryhmittää hetkiksi', () => {
+    const m = moments(log);
+    expect(m.map((x) => [x.app, x.count, x.id])).toEqual([['pasianssi', 1, 5], ['paint', 2, 4], ['muistio', 2, 2]]);
+  });
+  it('vastaa omin sanoin kysyttyyn', () => {
+    const m = moments(log), app = (q: string) => recall(q, m, now).map((i) => m[i].app);
+    expect(app('mitä tein eilen?')).toEqual(['muistio']);
+    expect(app('Mitä tiistaina päätettiin?')).toEqual(['muistio']);
+    expect(app('milloin piirsin')).toEqual(['paint']);
+    expect(app('mitä tein tänään')).toEqual(['pasianssi', 'paint']);
+    expect(app('missä on budjetti')).toEqual(['muistio']);
+    expect(app('avaruusraketti')).toEqual([]);
+    expect(span('viime viikolla', now)![1] - span('viime viikolla', now)![0]).toBe(7 * 24 * H);
+  });
+});
+
+describe('miinojen päättely', () => {
+  it('ei koskaan ole väärässä, ja auttaa usein', () => {
+    let helped = 0, asked = 0;
+    for (let seed = 1; seed <= 120; seed++) {
+      let s = M.openCell(M.newMines(seed % 2 ? 'helppo' : 'keski'), 40, S.rng(seed))!;
+      for (let k = 0; k < 400 && s.status === 'play'; k++) {
+        const a = advise(s);
+        asked++;
+        a.safe.forEach((c) => expect(s.mine![c]).toBe(false));
+        a.mines.forEach((c) => expect(s.mine![c]).toBe(true));
+        if (!a.safe.length) break;
+        helped++;
+        s = M.openCell(s, a.safe[0])!;
+      }
+    }
+    expect(helped / asked).toBeGreaterThan(0.8);
+  });
+});
+
 describe('eleet', () => {
   const line = (a: Pt, b: Pt, n = 20): Pt[] => Array.from({ length: n }, (_, i) => [a[0] + ((b[0] - a[0]) * i) / (n - 1), a[1] + ((b[1] - a[1]) * i) / (n - 1)]);
   it('tunnistaa muodot', () => {
@@ -177,6 +251,7 @@ describe('eleet', () => {
     expect(recognise(line([0, 200], [10, 0]))).toBe('up');
     expect(recognise([...line([0, 0], [120, 20]), ...line([120, 20], [0, 50]), ...line([0, 50], [120, 80]), ...line([120, 80], [0, 110])])).toBe('zigzag');
     expect(recognise([[0, 0], [3, 3]])).toBeNull();
+    expect(recognise([...line([0, 60], [40, 110]), ...line([40, 110], [140, 0])])).toBe('check');
   });
 });
 

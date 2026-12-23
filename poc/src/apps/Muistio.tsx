@@ -12,7 +12,9 @@ import { Compartment, EditorState, type Extension } from '@codemirror/state';
 import { crosshairCursor, drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, rectangularSelection } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
 import { useEffect, useRef, useState } from 'react';
-import { download, newText, pickFiles, saveFile } from '../actions';
+import { download, newText, pickFiles, renameFile, saveFile } from '../actions';
+import { needAi, Trouble } from '../ai/brain';
+import { ghost, suggest } from '../ai/ghost';
 import { Icon } from '../icons';
 import { commit, patch, toast, useApp, useStore, type Muistio as M } from '../store';
 import { Tool } from './common';
@@ -56,7 +58,10 @@ export default function Muistio() {
   const opts = useRef({ wrap: new Compartment(), lang: new Compartment() });
   const [wrap, setWrap] = useState(true), [size, setSize] = useState(14);
   const [pos, setPos] = useState({ line: 1, col: 1, sel: 0 });
+  const [thinking, setThinking] = useState(false), ai = useRef<AbortController | null>(null);
   const [preview, setPreview] = useState<string | null>(null), [naming, setNaming] = useState(false);
+
+  const latest = useRef<() => Promise<void>>(async () => {});
 
   // Copies the editor's text into the workspace. Typing within 20 s is one step on the timeline.
   const flush = () => {
@@ -74,9 +79,10 @@ export default function Muistio() {
       lineNumbers(), highlightActiveLineGutter(), highlightSpecialChars(), history(), foldGutter(), drawSelection(), dropCursor(),
       EditorState.allowMultipleSelections.of(true), indentOnInput(), syntaxHighlighting(colours), bracketMatching(), closeBrackets(),
       autocompletion({ override: [completeAnyWord], activateOnTyping: matchMedia('(pointer: fine)').matches }), rectangularSelection(), crosshairCursor(), highlightActiveLine(), highlightSelectionMatches(),
-      search({ top: true }), FI,
+      search({ top: true }), FI, ghost,
       keymap.of([
         { key: 'Mod-s', run: () => { save(); return true; } },
+        { key: 'Mod-j', run: () => { void latest.current(); return true; } },
         ...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, indentWithTab
       ]),
       opts.current.wrap.of(wrap ? EditorView.lineWrapping : []), opts.current.lang.of(langOf(name)?.[2]() ?? []),
@@ -141,11 +147,22 @@ export default function Muistio() {
     setNaming(false);
     const n = name.trim();
     if (!n || n === tab.name) return;
-    const x = update((y) => y), files = useStore.getState().apps.tiedostot.files;
+    const x = update((y) => y);
+    if (useStore.getState().apps.tiedostot.files.some((f) => f.id === tab.fileId)) return renameFile(tab.fileId!, n);
     commit('muistio', { ...x, tabs: x.tabs.map((y) => (y.id === tab.id ? { ...y, name: n } : y)) }, `nimettiin ${n}`, { undo: false });
-    if (files.some((f) => f.id === tab.fileId)) commit('tiedostot', { files: files.map((f) => (f.id === tab.fileId ? { ...f, name: n } : f)) }, `nimettiin ${n}`);
+  };
+  const propose = async () => {
+    const v = view.current;
+    if (thinking) { ai.current?.abort(); return; }
+    if (!v || !tab || !needAi()) return;
+    const c = (ai.current = new AbortController());
+    setThinking(true);
+    try { await suggest(v, tab.name, c.signal); }
+    catch (e) { if (!c.signal.aborted) toast(e instanceof Trouble ? e.message : 'Tähän ei löytynyt parempaa ehdotusta.'); }
+    setThinking(false);
   };
   const cmd = (f: (v: EditorView) => unknown) => { const v = view.current; if (v) { f(v); v.focus(); } };
+  latest.current = propose;
   const isHtml = !!tab && /\.html?$/i.test(tab.name);
 
   return (
@@ -164,6 +181,7 @@ export default function Muistio() {
       <div className="tools">
         <Tool icon="folder" label="Avaa koneelta" onClick={() => { flush(); pickFiles('', true); }} />
         <Tool icon="save" label="Tallenna" text onClick={save} disabled={!tab || saved === tab.text} />
+        <button type="button" className="ib wide" disabled={!tab} aria-pressed={thinking} title="Jatkaa tekstiä kohdistimesta tai parantaa valittua kohtaa (Ctrl+J)" onClick={() => void propose()}><Icon n="claude" s={18} />{thinking ? 'Miettii…' : pos.sel ? 'Paranna' : 'Jatka'}</button>
         <Tool icon="undo" label="Kumoa" onClick={() => cmd(undo)} disabled={!tab} />
         <Tool icon="redo" label="Tee uudelleen" onClick={() => cmd(redo)} disabled={!tab} />
         <Tool icon="search" label="Etsi ja korvaa" onClick={() => { const v = view.current; if (v) openSearchPanel(v); }} disabled={!tab} />

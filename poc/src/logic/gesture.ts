@@ -1,5 +1,5 @@
 export type Pt = [number, number];
-export type Gesture = 'circle' | 'zigzag' | 'left' | 'right' | 'up' | 'down';
+export type Gesture = 'circle' | 'zigzag' | 'left' | 'right' | 'up' | 'down' | 'check';
 
 export function recognise(raw: Pt[]): Gesture | null {
   // Thin the path so that jitter between samples does not count as turning.
@@ -24,6 +24,10 @@ export function recognise(raw: Pt[]): Gesture | null {
     const dx = b[0] - a[0], dy = b[1] - a[1];
     return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up';
   }
+  // A tick: down to one low point and up again further than it came, moving right all the way.
+  const low = ys.indexOf(Math.max(...ys)), fall = ys[low] - ys[0], rise = ys[low] - ys[ys.length - 1];
+  const steady = p.every((q, i) => !i || q[0] >= p[i - 1][0] - 6);
+  if (low > 0 && low < p.length - 1 && fall > 12 && rise > fall * 1.15 && steady && xs[low] - xs[0] < (xs[xs.length - 1] - xs[0]) * 0.6) return 'check';
   // Direction changes along x, counted only once the pen has travelled a fifth of the width back.
   let flips = 0, dir = 0, peak = xs[0];
   for (const x of xs) {

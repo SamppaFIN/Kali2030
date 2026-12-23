@@ -1,8 +1,12 @@
 import { evaluate, format } from './logic/calc';
 import { durText, type Action } from './logic/intent';
 import { newMines } from './logic/mines';
+import type { Part, Surface } from './logic/kit';
+import { build } from './ai/build';
+import { launch } from './ai/swarm';
 import { label as pageLabel, SEARCH, toUrl } from './logic/web';
 import { deal } from './logic/solitaire';
+import { useEnv } from './shell/env';
 import * as S from './store';
 
 const st = S.useStore.getState;
@@ -107,6 +111,16 @@ export function go(url: string) {
 }
 export const browse = (text: string) => go(toUrl(text) ?? SEARCH + text.trim());
 
+export function addSurface(title: string, parts: Part[], replace = false) {
+  const r = st().apps.rakentuva, old = replace ? r.list.find((x) => x.id === r.active) : undefined, s: Surface = { id: old?.id ?? S.uid(), title, parts, made: Date.now() };
+  S.commit('rakentuva', { list: old ? r.list.map((x) => (x === old ? s : x)) : [...r.list, s].slice(-20), active: s.id }, old ? `muutettiin ${title}` : `rakennettiin ${title}`);
+}
+export function renameFile(id: string, name: string) {
+  const { files } = st().apps.tiedostot, m = st().apps.muistio;
+  S.commit('tiedostot', { files: files.map((f) => (f.id === id ? { ...f, name } : f)) }, `nimettiin ${name}`);
+  if (m.tabs.some((t) => t.fileId === id)) S.patch('muistio', { ...m, tabs: m.tabs.map((t) => (t.fileId === id ? { ...t, name } : t)) });
+}
+
 export function run(a: Action) {
   if (st().view !== null && a.do !== 'travel') S.look(null);
   switch (a.do) {
@@ -127,7 +141,14 @@ export function run(a: Action) {
     case 'sky': return S.setSky(a.mode);
     case 'split': return S.split(a.a, a.b);
     case 'undo': { const f = st().ui.order[0]; return f && S.undo(f); }
-    case 'deep': return S.useStore.setState({ deep: !st().deep && st().ui.order.length > 0 });
+    case 'deep': return st().deep ? S.endFocus() : S.focus(25);
+    case 'focus': return S.focus(a.min);
+    case 'guest': S.setGuest(a.on); return S.toast(a.on ? 'Omat asiat on nyt peitetty' : 'Vierastila päättyi');
+    case 'board': return useEnv.setState({ board: true });
+    case 'surround': return useEnv.setState({ panel: true });
+    case 'recall': return st().ui.guest ? S.toast('Muisti on piilossa vieraiden ajan.') : S.useStore.setState({ memory: { q: a.q } });
+    case 'build': S.open('rakentuva'); return void build(a.task);
+    case 'swarm': S.open('kiertorata'); return launch(a.goal);
     case 'overview': return S.useStore.setState({ overview: !st().overview && st().ui.order.length > 0 });
     case 'closeAll': return S.closeAll();
     case 'new': {

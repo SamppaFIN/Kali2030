@@ -1,7 +1,8 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../icons';
 import * as L from '../logic/mines';
-import { commit, portrait, undo, useApp, useStore } from '../store';
+import { advise } from '../logic/minesolve';
+import { commit, portrait, toast, undo, useApp, useStore } from '../store';
 import { mmss, Played, played, Tool, useSize } from './common';
 
 interface CellProps { i: number; label: string; cls: string; text: string; focus: boolean }
@@ -14,7 +15,7 @@ const Cell = memo(({ i, label, cls, text, focus }: CellProps) => (
 export default function Miinaharava() {
   const s = useApp('miinaharava');
   const [flagging, setFlagging] = useState(false);
-  const [cur, setCur] = useState(0);
+  const [cur, setCur] = useState(0), [tips, setTips] = useState<number[]>([]);
   const [ref, box] = useSize();
   const grid = useRef<HTMLDivElement>(null);
   const press = useRef<{ t: number; i: number; x: number; y: number; done: boolean } | null>(null);
@@ -44,6 +45,12 @@ export default function Miinaharava() {
     commit('miinaharava', { ...m, rewound: true, lastAt: null }, 'palattiin ennen miinaa', { undo: false });
   };
 
+  const help = () => {
+    const a = advise(s), at = (i: number) => `rivi ${Math.floor(i / s.w) + 1}, sarake ${(i % s.w) + 1}`;
+    setTips(a.safe.length ? a.safe : a.guess ? [a.guess.cell] : []);
+    if (!a.safe.length && a.guess && s.status === 'play') toast(`Varmaa ruutua ei ole. Pienin riski on ${at(a.guess.cell)}: noin ${Math.round(a.guess.risk * 100)} %.`);
+    setTimeout(() => setTips([]), 2600);
+  };
   const cell = (e: { target: EventTarget }) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-i]');
     return b ? +b.dataset.i! : -1;
@@ -70,6 +77,7 @@ export default function Miinaharava() {
         </select>
         <Tool icon="plus" label="Uusi peli" onClick={() => start(s.level)} />
         <Tool icon="flag" label="Liputa" text pressed={flagging} onClick={() => setFlagging(!flagging)} />
+        <Tool icon="hint" label="Vihje" onClick={help} disabled={over} />
         <span className="grow" />
         <span className="stat"><span className="num">{left}</span> miinaa</span>
         <span className="stat"><Played s={s} running={s.status === 'play'} /></span>
@@ -95,7 +103,7 @@ export default function Miinaharava() {
             const mine = !!s.mine?.[i], n = nums[i], pos = `rivi ${Math.floor(i / s.w) + 1}, sarake ${(i % s.w) + 1}`;
             const showMine = s.status === 'lost' && mine && !s.flag[i], wrong = s.status === 'lost' && s.flag[i] && !mine;
             const text = showMine ? 'mine' : s.flag[i] ? 'flag' : o && n ? String(n) : '';
-            const cls = (o || showMine ? 'open' : '') + (o && n ? ' n' + n : '') + (s.hit === i ? ' hit' : '') + (wrong ? ' wrong' : '') + (s.flag[i] ? ' flagged' : '');
+            const cls = (o || showMine ? 'open' : '') + (o && n ? ' n' + n : '') + (s.hit === i ? ' hit' : '') + (wrong ? ' wrong' : '') + (s.flag[i] ? ' flagged' : '') + (tips.includes(i) ? ' tip2' : '');
             return <Cell key={i} i={i} cls={cls} text={text} focus={i === cur} label={`${pos}: ${showMine ? 'miina' : s.flag[i] ? 'lippu' : o ? (n || 'tyhjä') : 'avaamatta'}`} />;
           })}
         </div>

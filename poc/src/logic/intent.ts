@@ -3,7 +3,7 @@ import { evaluate, format, looksLikeMath } from './calc';
 import type { Level } from './mines';
 import { label, toUrl } from './web';
 
-export type AppId = 'pasianssi' | 'miinaharava' | 'muistio' | 'paint' | 'laskin' | 'tiedostot' | 'ajastin' | 'selain' | 'kamera';
+export type AppId = 'pasianssi' | 'miinaharava' | 'muistio' | 'paint' | 'laskin' | 'tiedostot' | 'ajastin' | 'selain' | 'kamera' | 'kiertorata' | 'rakentuva';
 export type Action =
   | { do: 'open'; app: AppId }
   | { do: 'new'; app: AppId; level?: Level }
@@ -17,15 +17,24 @@ export type Action =
   | { do: 'browse'; q: string } // an address or a search
   | { do: 'export' } // the latest sums, as a note
   | { do: 'seq'; list: Action[] }
+  | { do: 'build'; task: string } // an interface for a task
+  | { do: 'swarm'; goal: string }
+  | { do: 'focus'; min: number }
+  | { do: 'guest'; on: boolean }
+  | { do: 'recall'; q: string }
+  | { do: 'board' | 'surround' }
   | { do: 'undo' | 'deep' | 'overview' | 'closeAll' | 'timeline' };
 export interface Result { title: string; detail?: string; app?: AppId; action: Action }
 export interface Ctx { files: { id: string; name: string; text?: string }[] }
 
 export const NAMES: Record<AppId, string> = {
   pasianssi: 'Pasianssi', miinaharava: 'Miinaharava', muistio: 'Muistio', paint: 'Paint',
-  laskin: 'Laskin', tiedostot: 'Tiedostot', ajastin: 'Ajastin', selain: 'Selain', kamera: 'Kamera'
+  laskin: 'Laskin', tiedostot: 'Tiedostot', ajastin: 'Ajastin', selain: 'Selain', kamera: 'Kamera',
+  kiertorata: 'Kiertorata', rakentuva: 'Rakentuva'
 };
 const WORDS: [AppId, RegExp][] = [
+  ['kiertorata', /kiertora|agent|parvi|parve/],
+  ['rakentuva', /rakentuva/],
   ['pasianssi', /pasians|solitai|kortti|kortte/],
   ['miinaharava', /miina|harava|mines/],
   ['muistio', /muistio|muistiin|notepad|editor|koodi|teksti/],
@@ -54,14 +63,14 @@ export function durText(sec: number): string {
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
   return [h && `${h} h`, m && `${m} min`, s && `${s} s`].filter(Boolean).join(' ');
 }
-const appsIn = (s: string) =>
+export const appsIn = (s: string) =>
   WORDS.map(([a, r]) => ({ a, i: s.search(r) })).filter((x, _, all) => x.i >= 0 && !(x.a === 'paint' && all.some((y) => y.a === 'kamera' && y.i >= 0) && !/paint|piir|maala/.test(s))).sort((x, y) => x.i - y.i).map((x) => x.a);
 
-export const EXAMPLES = ['uusi pasianssi', 'kirjoita osta maitoa', '1250 * 1,255', 'ajastin 10 min', 'mitä tein 5 min sitten', 'pasianssi ja muistio rinnakkain', 'etsi netistä revontulet', 'vie laskut muistioon ja muistuta tunnin päästä'];
+export const EXAMPLES = ['rakenna käli: retki Nuuksioon', 'parvi: järjestä uudenvuoden juhlat kahdeksalle', 'syvä fokus 25 min', 'uusi pasianssi', 'kirjoita osta maitoa', '1250 * 1,255', 'ajastin 10 min', 'mitä tein eilen', 'pasianssi ja muistio rinnakkain', 'etsi netistä revontulet', 'vie laskut muistioon ja muistuta tunnin päästä'];
 
 // "tee tästä laskusta muistio ja muistuta tunnin päästä": every part has to be a command of its own.
 const JOIN = /\s*[,;]\s*(?:ja\s+)?(?:sitten\s+|sen jälkeen\s+)?|\s+(?:ja|sekä)\s+(?:sitten\s+|sen jälkeen\s+)?|\s+sitten\s+(?=\S)/i;
-const DIRECT = new Set(['open', 'new', 'timer', 'calc', 'export', 'sky', 'deep', 'overview', 'closeAll', 'note', 'browse']);
+const DIRECT = new Set(['open', 'new', 'timer', 'calc', 'export', 'sky', 'deep', 'overview', 'closeAll', 'note', 'browse', 'focus', 'guest', 'board']);
 function chain(raw: string, ctx: Ctx): Result | null {
   const parts = raw.split(JOIN).filter(Boolean);
   if (parts.length < 2 || parts.length > 5 || /rinnakkain|vierekkäin/i.test(raw)) return null;
@@ -82,7 +91,7 @@ export function parse(input: string, ctx: Ctx): Result[] {
 export function sure(input: string, r: Result | undefined): boolean {
   if (!r) return false;
   const words = input.trim().split(/\s+/).length, d = r.action.do;
-  return d === 'calc' || d === 'browse' || d === 'seq' || d === 'export' || d === 'split' || /^muistiinpano/i.test(input.trim()) || (words <= 4 && d !== 'note' && d !== 'file');
+  return ['focus', 'guest', 'board', 'surround', 'recall', 'swarm', 'build'].includes(d) || d === 'calc' || d === 'browse' || d === 'seq' || d === 'export' || d === 'split' || /^muistiinpano/i.test(input.trim()) || (words <= 4 && d !== 'note' && d !== 'file');
 }
 
 const NOTE = /^(kirjoita|muistiinpano|muista|merkitse)[:\s]+(.+)/is;
@@ -111,9 +120,10 @@ function single(input: string, ctx: Ctx): Result[] {
 
   if (sec && /sitten|palaa|takaisin|kelaa|aiemmin/.test(s))
     add({ title: `Kelaa ${durText(sec)} taaksepäin`, detail: 'Koko työtila', action: { do: 'travel', ms: sec * 1000 } });
-  else if (/kelaa|historia|mitä tein|aikajana/.test(s))
-    add({ title: 'Näytä aikajana', detail: 'Selaa, mitä olet tehnyt', action: { do: 'timeline' } });
-  else if (sec && !note) {
+  else if (/^aikajana|^näytä aikajana/.test(s)) add({ title: 'Näytä aikajana', action: { do: 'timeline' } });
+  else if (/kelaa|historia|(mitä|milloin|koska) .*(tein|teki|tehtiin|tapahtui|päätettiin|tallensin|poistin|muokkasin|piirsin|laskin)|^(avaa )?muisti$/.test(s))
+    add({ title: 'Avaa Muisti', detail: 'Selaa, mitä olet tehnyt', action: { do: 'recall', q: /^(näytä |avaa )?(aikajana|historia|muisti)$/.test(s) ? '' : raw } });
+  else if (sec && !note && !/fokus|keskity|rauha/.test(s)) {
     const label = raw.replace(/ajasti\w*|herätä|muistuta|minua|kuluttua|päästä|puolen|tunnin|tunti\b/gi, '').replace(new RegExp(DUR.source, 'gi'), '').trim();
     add({ title: `Ajastin ${durText(sec)}`, detail: label || 'Käynnistyy heti', app: 'ajastin', action: { do: 'timer', sec, label } });
   }
@@ -121,7 +131,17 @@ function single(input: string, ctx: Ctx): Result[] {
   if (/rinnakkain|vierekkäin/.test(s) && apps.length >= 2)
     add({ title: `${NAMES[apps[0]]} ja ${NAMES[apps[1]]} rinnakkain`, action: { do: 'split', a: apps[0], b: apps[1] } });
   if (/^kumoa|^peru/.test(s)) add({ title: 'Kumoa viimeisin', detail: 'Edessä oleva sovellus', action: { do: 'undo' } });
-  if (/fokus|keskity|rauha/.test(s)) add({ title: 'Syvä fokus', detail: 'Piilota kaikki muu', action: { do: 'deep' } });
+  if (/fokus|keskity|rauha/.test(s)) {
+    const min = Math.max(1, Math.round((sec ?? 1500) / 60));
+    add({ title: `Syvä fokus ${min} min`, detail: 'Pidättää ilmoitukset', action: { do: 'focus', min } });
+  }
+  const goal = /^(?:parvi|agentit|kiertorata)[:\s]+(.{4,})/i.exec(raw)?.[1];
+  if (goal) add({ title: `Anna parvelle: ${goal}`, detail: 'Agentit jakavat työn', app: 'kiertorata', action: { do: 'swarm', goal } });
+  const task = /^(?:rakenna|kokoa|tee)\s+(?:käli|kälin|näkymä|työpöytä)(?:\s+(?:tehtävään|varten|johon|tähän))?[:\s]+(.{3,})/i.exec(raw)?.[1];
+  if (task) add({ title: `Rakenna käli: ${task}`, app: 'rakentuva', action: { do: 'build', task } });
+  if (/vieras|vierait|vieraita/.test(s)) add(/lopeta|pois|lähti/.test(s) ? { title: 'Lopeta vierastila', action: { do: 'guest', on: false } } : { title: 'Vierastila', detail: 'Piilota omat asiat', action: { do: 'guest', on: true } });
+  if (/seinätaulu|taulu(ksi|tila)?$|^lepotila/.test(s)) add({ title: 'Seinätaulu', detail: 'Näkyy kauas', action: { do: 'board' } });
+  if (/^ympäristö|miksi .*näyttää/.test(s)) add({ title: 'Ympäristö', detail: 'Miksi työtila näyttää tältä', action: { do: 'surround' } });
   if (/yleiskuva|kaikki auki|näytä kaikki/.test(s)) add({ title: 'Yleiskuva', detail: 'Kaikki avoimet vierekkäin', action: { do: 'overview' } });
   if (/sulje kaikki|tyhjennä työtila/.test(s)) add({ title: 'Sulje kaikki paneelit', detail: 'Sisältö säilyy', action: { do: 'closeAll' } });
   if (/^yö|pimeä|tumma/.test(s)) add({ title: 'Yötaivas', action: { do: 'sky', mode: 'night' } });

@@ -1,5 +1,6 @@
 import { lazy, memo, Suspense, useRef, useState, type ComponentType, type PointerEvent as PE } from 'react';
 import { Icon } from '../icons';
+import { PaneAi } from '../ai/PaneAi';
 import { NAMES, type AppId } from '../logic/intent';
 import * as S from '../store';
 import type { Spot } from './layout';
@@ -11,14 +12,16 @@ const APP: Record<AppId, ComponentType> = {
   paint: memo(lazy(() => import('../apps/Paint'))),
   laskin: memo(lazy(() => import('../apps/Laskin'))),
   tiedostot: memo(lazy(() => import('../apps/Tiedostot'))),
+  kiertorata: memo(lazy(() => import('../apps/Kiertorata'))),
+  rakentuva: memo(lazy(() => import('../apps/Rakentuva'))),
   selain: memo(lazy(() => import('../apps/Selain'))),
   kamera: memo(lazy(() => import('../apps/Kamera'))),
   ajastin: memo(lazy(() => import('../apps/Ajastin')))
 };
 
-interface Props { app: AppId; at: Spot; mobile: boolean; W: number; H: number; past: boolean; inSplit: boolean; isMax: boolean; pref: [number, number] }
+interface Props { app: AppId; at: Spot; mobile: boolean; W: number; H: number; past: boolean; inSplit: boolean; isMax: boolean; pref: [number, number]; covered: boolean }
 
-export default function Pane({ app, at, mobile, W, H, past, inSplit, isMax, pref }: Props) {
+export default function Pane({ app, at, mobile, W, H, past, inSplit, isMax, pref, covered }: Props) {
   const [moving, setMoving] = useState(false);
   const drag = useRef<{ x: number; y: number; r: S.Rect; on: boolean; size: boolean } | null>(null);
   const Body = APP[app], name = NAMES[app];
@@ -80,14 +83,16 @@ export default function Pane({ app, at, mobile, W, H, past, inSplit, isMax, pref
       >
         <i className="chip" style={{ background: S.COLOUR[app] }}><Icon n={app} s={16} /></i>
         <h2>{name}</h2>
+        {app !== 'kiertorata' && !covered && <PaneAi app={app} />}
         <button type="button" className="ib" title={inSplit ? 'Lopeta rinnakkain' : 'Rinnakkain'} aria-label={inSplit ? 'Lopeta rinnakkain' : 'Näytä rinnakkain'} aria-pressed={inSplit} onClick={() => (inSplit ? S.unsplit() : S.split(app))}><Icon n="split" s={19} /></button>
         {!mobile && <button type="button" className="ib" title="Koko ruutu" aria-label="Suurenna" aria-pressed={isMax} onClick={() => S.maximise(app)}><Icon n="max" s={19} /></button>}
         <button type="button" className="ib" title="Työnnä taakse" aria-label="Työnnä taakse" onClick={() => S.sendBack(app)}><Icon n="back" s={19} /></button>
         <button type="button" className="ib" title="Sulje" aria-label={`Sulje ${name}`} onClick={() => S.close(app)}><Icon n="close" s={19} /></button>
       </header>
-      <div className="body" inert={!at.front || past}>
+      <div className={'body' + (covered ? ' covered' : '')} inert={!at.front || past || covered}>
         <Suspense fallback={<p className="wait">Avataan…</p>}><Body /></Suspense>
       </div>
+      {covered && at.front && <div className="cover"><Icon n={app} s={40} /><p>Peitetty vieraiden ajaksi</p><button type="button" className="btn" onClick={() => S.setGuest(false)}>Lopeta vierastila</button></div>}
       {!at.front && (
         <button type="button" className="lift" onClick={() => S.open(app)} aria-label={`Tuo ${name} eteen`} style={{ '--dim': at.dim } as React.CSSProperties} />
       )}

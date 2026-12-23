@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import { deal, type Sol } from './logic/solitaire';
 import { newMines, type Mines } from './logic/mines';
 import { NAMES, type AppId } from './logic/intent';
+import type { Surface } from './logic/kit';
+import type { Entry } from './logic/recall';
 
 export interface Tab { id: string; name: string; text: string; fileId: string | null }
 export interface Muistio { tabs: Tab[]; active: string }
@@ -12,10 +14,18 @@ export interface Timer { id: string; label: string; sec: number; endAt: number |
 export interface WebTab { id: string; url: string; back: string[]; fwd: string[] } // '' is the start page, 'haku:…' a search
 export interface Page { tabs: WebTab[]; active: string; marks: { url: string; name: string }[] }
 export interface Kamera { look: string; mirror: boolean; sound: boolean; shots: string[]; show: string | null }
+export interface Agent {
+  id: string; name: string; task: string; after: string[];
+  state: 'waits' | 'works' | 'asks' | 'done' | 'failed' | 'stopped';
+  percent: number; log: string[]; result: string;
+  question: { text: string; options: string[] } | null;
+}
+export interface Mission { id: string; goal: string; state: 'plans' | 'works' | 'done' | 'failed' | 'stopped'; agents: Agent[]; summary: string; error: string }
 export interface Apps {
   pasianssi: Sol; miinaharava: Mines; muistio: Muistio; paint: Paint; laskin: Laskin;
   tiedostot: { files: FileItem[] }; ajastin: { timers: Timer[] };
   selain: Page; kamera: Kamera;
+  kiertorata: { mission: Mission | null }; rakentuva: { list: Surface[]; active: string };
 }
 export interface Snap { id: number; t: number; app: AppId | 'tila'; label: string; apps: Apps }
 export interface Rect { x: number; y: number; w: number; h: number }
@@ -25,12 +35,15 @@ export interface Ui {
   split: [AppId, AppId] | null;
   max: AppId | null;
   sky: 'auto' | 'day' | 'night';
+  guest?: boolean; // private panes are covered
+  board?: number; // minutes of rest before the wall view, 0 = never
 }
 export interface Toast { id: number; text: string; action?: { label: string; run: () => void } }
 
-export const APPS: AppId[] = ['pasianssi', 'miinaharava', 'muistio', 'paint', 'laskin', 'tiedostot', 'selain', 'kamera', 'ajastin'];
+export const APPS: AppId[] = ['kiertorata', 'rakentuva', 'pasianssi', 'miinaharava', 'muistio', 'paint', 'laskin', 'tiedostot', 'selain', 'kamera', 'ajastin'];
 export const COLOUR: Record<AppId | 'tila', string> = {
   pasianssi: '#1E8A66', miinaharava: '#C2483A', muistio: '#2C62D6', paint: '#B3479B',
+  kiertorata: '#D9622B', rakentuva: '#3E7D3A',
   laskin: '#B86E0C', tiedostot: '#4E6A8F', ajastin: '#7A55C7', selain: '#0E7C86', kamera: '#7A5A36', tila: '#FF9A4A'
 };
 const CAP = 240;
@@ -85,19 +98,25 @@ export function firstApps(): Apps {
     tiedostot: { files },
     ajastin: { timers: [] },
     selain: { tabs: [{ id: 'w1', url: '', back: [], fwd: [] }], active: 'w1', marks: [] },
-    kamera: { look: 'Tavallinen', mirror: true, sound: true, shots: [], show: null }
+    kamera: { look: 'Tavallinen', mirror: true, sound: true, shots: [], show: null },
+    kiertorata: { mission: null },
+    rakentuva: { list: [], active: '' }
   };
 }
 
 interface State {
   apps: Apps;
   history: Snap[];
+  journal: Entry[]; // the long memory: only what was done, far beyond the steps that can be restored
   view: number | null; // index in history while looking at the past
   past: Partial<Record<AppId, unknown[]>>;
   future: Partial<Record<AppId, unknown[]>>;
   ui: Ui;
   overview: boolean;
   deep: boolean;
+  until: number | null; // when the focus session ends
+  held: string[]; // notices waiting for the session to end
+  memory: { q: string } | null; // the time tunnel is open
   timeline: boolean;
   toast: Toast | null;
 }
@@ -105,9 +124,9 @@ const start = firstApps();
 export const useStore = create<State>(() => ({
   apps: start,
   history: [{ id: 1, t: Date.now(), app: 'tila', label: 'Työtila avattiin', apps: start }],
-  view: null, past: {}, future: {},
+  journal: [], view: null, past: {}, future: {},
   ui: { order: ['pasianssi', 'muistio', 'miinaharava'], free: {}, split: null, max: null, sky: 'auto' },
-  overview: false, deep: false, timeline: false, toast: null
+  overview: false, deep: false, until: null, held: [], memory: null, timeline: false, toast: null
 }));
 const get = useStore.getState, set = useStore.setState;
 
@@ -119,14 +138,16 @@ export function useApp<K extends AppId>(id: K): Apps[K] {
 function push(apps: Apps, app: Snap['app'], label: string, merge?: number) {
   const { history } = get(), last = history[history.length - 1], now = Date.now();
   if (merge && last.app === app && last.label === label && now - last.t < merge && history.length > 1)
-    set({ apps, history: [...history.slice(0, -1), { ...last, apps }] });
-  else set({ apps, history: [...history, { id: last.id + 1, t: now, app, label, apps }].slice(-CAP) });
+    return set({ apps, history: [...history.slice(0, -1), { ...last, apps }] });
+  const next = [...history, { id: last.id + 1, t: now, app, label, apps }], { view, journal } = get(), cut = Math.max(0, next.length - CAP);
+  // Agents may work while the user looks at the past: keep the same moment in view when old steps fall off.
+  set({ apps, history: next.slice(cut), journal: [...journal, { id: last.id + 1, t: now, app, label }].slice(-3000), view: view === null ? null : Math.max(0, view - cut) });
 }
 
 /** `merge` folds repeats of the same action within that many ms into one step. */
 export function commit<K extends AppId>(app: K, next: Apps[K], label: string, o: { merge?: number; undo?: boolean } = {}) {
   const s = get();
-  if (s.view !== null || next === s.apps[app]) return;
+  if (next === s.apps[app]) return;
   const last = s.history[s.history.length - 1];
   const folded = !!o.merge && last.app === app && last.label === label && Date.now() - last.t < o.merge;
   if (o.undo !== false && !folded)
@@ -136,7 +157,6 @@ export function commit<K extends AppId>(app: K, next: Apps[K], label: string, o:
 /** Changes that are not worth a place in history, such as a caret position or a running clock. */
 export function patch<K extends AppId>(app: K, next: Apps[K]) {
   const s = get();
-  if (s.view !== null) return;
   const apps = { ...s.apps, [app]: next }, last = s.history[s.history.length - 1];
   set({ apps, history: [...s.history.slice(0, -1), { ...last, apps }] });
 }
@@ -172,7 +192,7 @@ export function restore(only?: AppId) {
   else {
     // Going back never loses files made since, and running timers keep running.
     const kept = cur.tiedostot.files.filter((f) => !was.tiedostot.files.some((g) => g.id === f.id));
-    next = { ...was, ajastin: cur.ajastin, tiedostot: kept.length ? { files: [...was.tiedostot.files, ...kept] } : was.tiedostot };
+    next = { ...was, ajastin: cur.ajastin, kiertorata: cur.kiertorata, tiedostot: kept.length ? { files: [...was.tiedostot.files, ...kept] } : was.tiedostot };
   }
   if (next.miinaharava !== cur.miinaharava)
     next.miinaharava = { ...next.miinaharava, best: cur.miinaharava.best, rewound: next.miinaharava.status !== 'ready', lastAt: null };
@@ -193,7 +213,7 @@ export function revertTo(id: number, label: string) {
   const s = get(), snap = s.history.find((h) => h.id === id);
   if (!snap) return toast('Se hetki on jo pudonnut aikajanalta.');
   set({ view: null });
-  push(snap.apps, 'tila', label);
+  push({ ...snap.apps, kiertorata: s.apps.kiertorata }, 'tila', label);
 }
 export const mark = () => { const h = get().history; return h[h.length - 1].id; };
 
@@ -209,7 +229,7 @@ export function close(app: AppId) {
   const { ui: u } = get(), free = { ...u.free };
   delete free[app];
   ui({ order: u.order.filter((a) => a !== app), free, split: u.split?.includes(app) ? null : u.split, max: u.max === app ? null : u.max });
-  if (!get().ui.order.length) set({ overview: false, deep: false });
+  if (!get().ui.order.length) { set({ overview: false }); endFocus(); }
 }
 export function sendBack(app: AppId) {
   const { ui: u } = get();
@@ -233,8 +253,38 @@ export const place = (app: AppId, r: Rect | null) => {
   if (r) free[app] = r; else delete free[app];
   ui({ free, max: null });
 };
+export const setGuest = (guest: boolean) => { ui({ guest }); set({ memory: null }); };
+export const setBoard = (board: number) => ui({ board });
 export const setSky = (sky: Ui['sky']) => ui({ sky });
-export const closeAll = () => { ui({ order: [], free: {}, split: null, max: null }); set({ overview: false, deep: false }); };
+export const closeAll = () => { ui({ order: [], free: {}, split: null, max: null }); set({ overview: false }); endFocus(); };
+
+// ---- focus session: deep focus that holds notices back until it ends
+export function focus(min: number) {
+  if (!get().ui.order.length) return toast('Avaa ensin sovellus, johon haluat keskittyä.');
+  set({ deep: true, until: Date.now() + min * 60000, held: [], overview: false, memory: null, timeline: false });
+}
+export function endFocus() {
+  const { held, deep } = get();
+  if (!deep) return;
+  set({ deep: false, until: null, held: [] });
+  if (held.length) toast(held.length === 1 ? held[0] : `Fokuksen aikana tapahtui ${held.length} asiaa: ${held.slice(-3).join(' · ')}`);
+}
+/** News from the background. During a focus session it waits. */
+export function notify(text: string, action?: Toast['action']) {
+  if (get().deep) set({ held: [...get().held, text] });
+  else toast(text, action);
+}
+
+// ---- one thing at a time can wait for a yes: a text suggestion first, then an agent's question
+type Approval = { yes(): void };
+const approvals = new Set<Approval>();
+export const offer = (a: Approval) => { approvals.add(a); return () => { approvals.delete(a); }; };
+export function approve(): boolean {
+  const a = [...approvals].pop();
+  if (!a) return false;
+  a.yes();
+  return true;
+}
 
 let toasts = 0;
 export function toast(text: string, action?: Toast['action']) {

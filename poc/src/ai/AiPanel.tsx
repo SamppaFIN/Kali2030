@@ -16,6 +16,7 @@ export function AiPanel() {
         {!s.busy && <button type="button" className="ib" aria-label="Sulje vastaus" onClick={() => useAi.setState({ open: false })}><Icon n="close" s={18} /></button>}
       </header>
       <div className="did" ref={end} role="status">
+        {s.picture && <p className="step"><i className="chip" style={{ background: COLOUR.kamera }}><Icon n="kamera" s={15} /></i>Kuva mukana</p>}
         {s.steps.map((x) => (
           <p key={x.id} className="step"><i className="chip" style={{ background: x.app ? COLOUR[x.app] : 'var(--mut)' }}><Icon n={x.app ?? 'time'} s={15} /></i>{x.show}</p>
         ))}
